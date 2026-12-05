@@ -30,7 +30,9 @@ class Nx2AppleBackend:
             # caller's shell (e.g. another project's) would be picked instead: put NX2Apple's first.
             env = ({"PATH": f"{venv / 'bin'}:{os.environ.get('PATH', '')}", "VIRTUAL_ENV": str(venv)}
                    if venv_python.exists() else {})
-            return [Step([python, "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args], repo, env)]
+            ipa = Path(out) / f"{name}.ipa"
+            return [Step([python, "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args,
+                          "--app-name", name, "-o", str(ipa)], repo, env)]
         app = Path(out) / f"{name}.app"
         work = Path.home() / "Library/Caches/NX2Apple/nxkit" / name
         argv = [self.cfg.nxb, "build", str(src), *key_args, "--platform", "mac",

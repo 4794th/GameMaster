@@ -16,9 +16,10 @@ def cfg(tmp_path, **kw):
 def test_ios_argv_builds_ipa_with_keys(tmp_path):
     c = cfg(tmp_path)
     src = Path("/Users/me/Games/Hades 2")
-    steps = Nx2AppleBackend(c).plan(src, Target.IOS, Path("/o"), "Hades 2", Path("/Users/me/keys/prod.keys"))
+    steps = Nx2AppleBackend(c).plan(src, Target.IOS, Path("/o dir"), "Hades 2", Path("/Users/me/keys/prod.keys"))
     assert steps[0].argv == ["python3", "engine/scripts/build_ipa_from_nsp.py", str(src),
-                             "-k", "/Users/me/keys/prod.keys"]
+                             "-k", "/Users/me/keys/prod.keys",
+                             "--app-name", "Hades 2", "-o", "/o dir/Hades 2.ipa"]
     assert steps[0].cwd == c.nx2apple_repo
 
 
