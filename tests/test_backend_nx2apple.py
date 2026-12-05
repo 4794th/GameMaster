@@ -31,6 +31,17 @@ def test_ios_uses_the_repo_venv_python_when_present(tmp_path):
     assert steps[0].argv[0] == str(venv_python)
 
 
+def test_ios_puts_the_repo_venv_first_on_path(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "/Users/me/venvs/repack/bin:/usr/bin")
+    c = cfg(tmp_path)
+    venv_bin = c.nx2apple_repo / ".venv/bin"
+    venv_bin.mkdir(parents=True)
+    (venv_bin / "python").write_text("")
+    env = Nx2AppleBackend(c).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None)[0].env
+    assert env["PATH"] == f"{venv_bin}:/Users/me/venvs/repack/bin:/usr/bin"
+    assert env["VIRTUAL_ENV"] == str(c.nx2apple_repo / ".venv")
+
+
 def test_mac_argv_uses_nxb(tmp_path):
     c = cfg(tmp_path, nxb="/opt/nxb/nxb", nxkit_host="/opt/nxb/nxkit-host")
     steps = Nx2AppleBackend(c).plan(Path("/g/Hades 2"), Target.MAC, Path("/Users/me/Applications"),
