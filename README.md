@@ -153,7 +153,7 @@ the output (iPhone/iPad is disabled for Windows installers), press Start, watch 
 | Path | Command building | Run through GameMaster end to end |
 |---|---|---|
 | Switch 2 `.nup` -> iPhone IPA (NX2Apple) | tested | **yes**, one build |
-| Switch 2 `.nup` -> iPhone, signed by Xcode and installed (`--install`) | tested | the same steps were run by hand and the game started on an iPhone (free Apple ID); `--install` itself not yet run end to end |
+| Switch 2 `.nup` -> iPhone, signed by Xcode and installed (`--install`) | tested | **yes**: one run (prepare, Xcode signing with a free Apple ID, install, `--icon`) completed with no errors; the same steps run by hand had the game start on an iPhone. Not yet checked: the game launching after this exact run |
 | Switch 2 `.nup` -> Mac app (MacNativeGames) | tested | not yet (built directly with `build_app.py`) |
 | Windows installer -> Mac app (mac-game-porter) | tested | not yet |
 | Switch 1 -> Mac / iPhone (NX2Apple) | tested | not yet |
