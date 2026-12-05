@@ -9,6 +9,18 @@ from .detect import InputKind
 from .targets import Target
 
 GB = 1 << 30
+
+
+class Problem(str):
+    """A preflight problem: the text a person reads, plus a stable `code` a front end can act on."""
+    code: str
+
+    def __new__(cls, message: str, code: str = "error"):
+        obj = super().__new__(cls, message)
+        obj.code = code
+        return obj
+
+
 MIN_FREE = {InputKind.REPACK: 8 * GB, InputKind.SWITCH1: 40 * GB, InputKind.SWITCH2: 40 * GB}
 ICLOUD_DIRS = ("Desktop", "Documents", "Library/Mobile Documents")
 
@@ -56,20 +68,23 @@ def preflight(kind: InputKind, target: Target, out: Path, cfg: Config, *,
     elif kind == InputKind.SWITCH2:
         repo, label = cfg.mng_repo, "MacNativeGames"
     if repo is not None and not Path(repo).is_dir():
-        problems.append(f"{label} not found at {repo} (set it in ~/.config/gamemaster.toml)")
+        problems.append(Problem(f"{label} not found at {repo} (set it in ~/.config/gamemaster.toml)",
+                                "backend_missing"))
 
     if is_icloud_path(out, home):
-        problems.append(f"{out} is in an iCloud-synced folder: iCloud adds FinderInfo to the app, "
-                        "which breaks codesign --strict. Use a folder like ~/Applications")
+        problems.append(Problem(f"{out} is in an iCloud-synced folder: iCloud adds FinderInfo to the app, "
+                                "which breaks codesign --strict. Use a folder like ~/Applications",
+                                "icloud_output"))
 
     need = MIN_FREE.get(kind)
     if need and free_bytes(out) < need:
-        problems.append(f"free space below {need // GB} GB where {out} will be written")
+        problems.append(Problem(f"free space below {need // GB} GB where {out} will be written", "low_disk"))
 
     if kind in (InputKind.SWITCH1, InputKind.SWITCH2) and not metal_check():
-        problems.append("Metal compiler missing: run `xcodebuild -downloadComponent MetalToolchain`")
+        problems.append(Problem("Metal compiler missing: run `xcodebuild -downloadComponent MetalToolchain`",
+                                "no_metal"))
 
     for stale in stale_staging(out):
-        problems.append(f"leftover staging folder {stale} from a failed build; "
-                        "remove it yourself (GameMaster never deletes it)")
+        problems.append(Problem(f"leftover staging folder {stale} from a failed build; "
+                                "remove it yourself (GameMaster never deletes it)", "stale_staging"))
     return problems

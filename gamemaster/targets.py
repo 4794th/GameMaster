@@ -25,9 +25,9 @@ def check_target(kind: InputKind, target: Target, engine: str = "default") -> No
         return
     if kind == InputKind.UNKNOWN:
         raise GameMasterError("input not recognised: expected a FreeArc repack folder, "
-                              ".nsp/.xci or .nup (and not a mix of them)")
+                              ".nsp/.xci or .nup (and not a mix of them)", "input_unrecognised")
     if kind == InputKind.REPACK:
         raise GameMasterError("a Windows repack can only be built for Mac: "
-                              "iPhone/iPad cannot run Wine or Game Porting Toolkit")
+                              "iPhone/iPad cannot run Wine or Game Porting Toolkit", "repack_to_ios")
     raise GameMasterError(f"{kind.value} input cannot be built for {target.value} "
-                          f"with the {engine} engine (try --engine nx2apple)")
+                          f"with the {engine} engine (try --engine nx2apple)", "target_unavailable")

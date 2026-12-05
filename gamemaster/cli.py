@@ -1,4 +1,4 @@
-"""gamemaster detect | build | doctor"""
+"""gamemaster detect | build | doctor | setup | clean   (add --json for events a front end can read, see events.py)"""
 import argparse
 import shlex
 import subprocess
@@ -12,10 +12,11 @@ from .backends.porter import PorterBackend
 from .config import Config, load_config
 from .detect import InputKind, detect
 from .errors import GameMasterError
-from .preflight import preflight
+from .events import Sink
+from .preflight import Problem, preflight
 from .runner import run_steps
 from .setup import collect, install_missing
-from .targets import Target, check_target
+from .targets import Target, allowed_targets, check_target
 
 LOG_DIR = Path.home() / "Library/Logs/GameMaster"
 
@@ -29,11 +30,17 @@ def _backend(kind: InputKind, engine: str, cfg: Config):
 
 
 def cmd_detect(args, cfg, **_):
-    print(detect(Path(args.input)).value)
+    sink = Sink(args.json)
+    kind = detect(Path(args.input))
+    sink.text(kind.value)
+    sink.event("detect", kind=kind.value,
+               targets={engine: sorted(t.value for t in allowed_targets(kind, engine))
+                        for engine in ("default", "nx2apple")})
     return 0
 
 
 def cmd_build(args, cfg, choose=None, **preflight_opts):
+    sink = Sink(args.json)
     src = Path(args.input).expanduser()
     kind = detect(src)
     target = Target(args.target)
@@ -43,30 +50,26 @@ def cmd_build(args, cfg, choose=None, **preflight_opts):
     problems = preflight(kind, target, out / f"{name}.app", cfg, engine=args.engine, **preflight_opts)
     if problems:
         for p in problems:
-            print(f"error: {p}", file=sys.stderr)
+            sink.error(getattr(p, "code", "error"), str(p))
         return 2
     keys = Path(args.keys).expanduser() if args.keys else None
     extra = {}
     ios_only = (args.romfs != "bundle" or args.shader_files or args.install or args.push_romfs
                 or args.icon or args.fallback_icon)
     if ios_only and target != Target.IOS:
-        print("error: --romfs, --shader-files, --install, --push-romfs, --icon and --fallback-icon "
-              "only apply to --target ios", file=sys.stderr)
-        return 2
+        raise GameMasterError("--romfs, --shader-files, --install, --push-romfs, --icon and --fallback-icon "
+                              "only apply to --target ios", "ios_only_option")
     for flag, value in (("--icon", args.icon), ("--fallback-icon", args.fallback_icon)):
         if value:
             path = Path(value).expanduser()
             if not path.is_file():
-                print(f"error: {flag}: no such image file: {path}", file=sys.stderr)
-                return 2
+                raise GameMasterError(f"{flag}: no such image file: {path}", "icon_missing")
             extra[flag[2:].replace("-", "_")] = path
     if args.install and not args.team:
-        print("error: --install needs --team <Apple team ID> (Xcode > Settings > Accounts shows it)",
-              file=sys.stderr)
-        return 2
+        raise GameMasterError("--install needs --team <Apple team ID> (Xcode > Settings > Accounts shows it)",
+                              "missing_team")
     if (args.team or args.device or args.push_romfs) and not args.install:
-        print("error: --team, --device and --push-romfs need --install", file=sys.stderr)
-        return 2
+        raise GameMasterError("--team, --device and --push-romfs need --install", "needs_install")
     if args.install:
         extra["install"] = InstallRequest(team=args.team, device=args.device, push_romfs=args.push_romfs)
     if args.romfs != "bundle":
@@ -81,28 +84,28 @@ def cmd_build(args, cfg, choose=None, **preflight_opts):
         work = Path(args.work_dir).expanduser() if args.work_dir else cleanup.work_dir_for(cfg.work_root, name)
         extra["work_dir"] = work
     elif args.work_dir:
-        print("error: --work-dir only applies to iPhone builds through NX2Apple", file=sys.stderr)
-        return 2
+        raise GameMasterError("--work-dir only applies to iPhone builds through NX2Apple", "work_dir_unsupported")
     steps = backend.plan(src, target, out, name, keys, **extra)
     if args.dry_run:
         for s in steps:
-            print(shlex.join(s.argv), f"(in {s.cwd})")
+            sink.text(f"{shlex.join(s.argv)} (in {s.cwd})")
+        sink.event("plan", steps=[{"argv": s.argv, "cwd": str(s.cwd)} for s in steps])
         return 0
     out.mkdir(parents=True, exist_ok=True)
     if work is not None and not args.work_dir:
         cleanup.prepare(work)
-    code = run_steps(steps, LOG_DIR / f"{name}.log", print)
+    code = run_steps(steps, LOG_DIR / f"{name}.log", sink.line)
     if code == 0 and work is not None:
-        _offer_cleanup(work, cfg, args.cleanup, choose)
+        _offer_cleanup(work, cfg, args.cleanup, choose, sink)
     return code
 
 
 def _ask_cleanup(work: Path, total: int, cheap: int) -> str:
     gb = lambda n: f"{n / 1e9:.1f} GB"   # noqa: E731
     print(f"\nThe build left {gb(total)} of work files in {work}")
-    print(f"  [k] keep everything: a rebuild takes minutes (default)")
+    print("  [k] keep everything: a rebuild takes minutes (default)")
     print(f"  [c] clean the Xcode build output ({gb(cheap)}), keep the extracted game and shaders")
-    print(f"  [a] delete everything: the next build starts from scratch (extraction and shaders again)")
+    print("  [a] delete everything: the next build starts from scratch (extraction and shaders again)")
     try:
         answer = input("Choice [K/c/a]: ").strip().lower()
     except EOFError:
@@ -110,44 +113,53 @@ def _ask_cleanup(work: Path, total: int, cheap: int) -> str:
     return {"c": "cheap", "a": "all"}.get(answer, "keep")
 
 
-def _offer_cleanup(work: Path, cfg: Config, mode: str, choose=None) -> None:
+def _offer_cleanup(work: Path, cfg: Config, mode: str, choose=None, sink: Sink | None = None) -> None:
     """After a successful build: keep the work folder or clean it. Only folders GameMaster made are touched."""
+    sink = sink or Sink(False)
     if not cleanup.is_ours(work, cfg.work_root):
         return
     if mode == "ask":
-        if choose is None and not sys.stdin.isatty():
-            mode = "keep"                       # nobody to ask: never delete without an answer
+        if sink.json_mode or (choose is None and not sys.stdin.isatty()):
+            mode = "keep"                       # nobody to ask (a script, or a front end that passes --cleanup)
         else:
             mode = (choose or _ask_cleanup)(work, cleanup.folder_size(work), cleanup.cheap_size(work))
+    freed = 0
     if mode in cleanup.LEVELS:
         freed = cleanup.clean(work, cfg.work_root, mode)
-        print(f"cleaned: freed {freed / 1e9:.1f} GB")
+        sink.text(f"cleaned: freed {freed / 1e9:.1f} GB")
     else:
-        print(f"kept the work files in {work} (`gamemaster clean` removes them later)")
+        mode = "keep"
+        sink.text(f"kept the work files in {work} (`gamemaster clean` removes them later)")
+    sink.event("cleanup", choice=mode, freed_bytes=freed)
 
 
 def cmd_clean(args, cfg, **_):
+    sink = Sink(args.json)
     root = cfg.work_root
     if not args.name and not args.all:
         rows = cleanup.listing(root)
         for path, size in rows:
-            print(f"{size / 1e9:8.2f} GB  {path}")
-        print(f"{sum(s for _, s in rows) / 1e9:8.2f} GB  total, {len(rows)} work folder(s) in {root}" if rows
-              else f"no GameMaster work folders in {root}")
+            sink.text(f"{size / 1e9:8.2f} GB  {path}")
+        sink.text(f"{sum(s for _, s in rows) / 1e9:8.2f} GB  total, {len(rows)} work folder(s) in {root}" if rows
+                  else f"no GameMaster work folders in {root}")
+        sink.event("work_folders", root=str(root), total_bytes=sum(s for _, s in rows),
+                   folders=[{"name": p.name, "path": str(p), "bytes": s} for p, s in rows])
         return 0
     if args.all:
         targets = [p for p, _ in cleanup.listing(root)]
     else:
         path = cleanup.work_dir_for(root, args.name)
         if not cleanup.is_ours(path, root):
-            raise GameMasterError(f"no GameMaster work folder for {args.name!r} in {root}")
+            raise GameMasterError(f"no GameMaster work folder for {args.name!r} in {root}", "unknown_work_folder")
         targets = [path]
     freed = sum(cleanup.clean(p, root, args.level, dry_run=args.dry_run) for p in targets)
-    print(f"{'would free' if args.dry_run else 'freed'} {freed / 1e9:.1f} GB in {len(targets)} folder(s)")
+    sink.text(f"{'would free' if args.dry_run else 'freed'} {freed / 1e9:.1f} GB in {len(targets)} folder(s)")
+    sink.event("cleaned", freed_bytes=freed, folders=len(targets), dry_run=bool(args.dry_run))
     return 0
 
 
 def cmd_doctor(args, cfg, **preflight_opts):
+    sink = Sink(args.json)
     problems = []
     for kind, engine in ((InputKind.REPACK, "default"), (InputKind.SWITCH1, "default"),
                          (InputKind.SWITCH2, "default")):
@@ -155,28 +167,49 @@ def cmd_doctor(args, cfg, **preflight_opts):
                               engine=engine, **preflight_opts)
     if cfg.default_out.is_dir():
         for stale in stale_staging_in(cfg.default_out):
-            problems.append(f"leftover staging folder {stale} from a failed build; remove it yourself")
+            problems.append(Problem(f"leftover staging folder {stale} from a failed build; remove it yourself",
+                                    "stale_staging"))
     problems = list(dict.fromkeys(problems))
     for p in problems:
-        print(p)
+        sink.text(str(p))
     if not problems:
-        print("all good")
+        sink.text("all good")
+    sink.event("doctor", problems=[{"code": getattr(p, "code", "error"), "message": str(p)} for p in problems])
     return 1 if problems else 0
 
 
-def cmd_setup(args, cfg, *, system=None, run_step=None, confirm=None):
+def cmd_setup(args, cfg, *, system=None, run_step=None, confirm=None, **_):
+    sink = Sink(args.json)
     results = collect(cfg, system)
-    for r in results:
-        print(f"[{'ok' if r.ok else 'missing'}] {r.name}: {r.detail}")
-        if r.hint:
-            print(f"        {r.hint}")
-    ask = confirm or (lambda q: args.yes or input(f"{q} [y/N] ").strip().lower() == "y")
     run = run_step or (lambda step: subprocess.run(step.argv, cwd=step.cwd).returncode)
+    if args.fix:
+        match = next((r for r in results if r.id == args.fix), None)
+        if match is None:
+            raise GameMasterError(f"no requirement called {args.fix!r}", "unknown_requirement")
+        if match.ok:
+            sink.text(f"{match.name}: already fine")
+            return 0
+        if not match.steps:
+            raise GameMasterError(f"{match.name} needs you: {match.hint or match.detail}", "needs_user")
+        for step in match.steps:
+            rc = run(step)
+            if rc:
+                return rc if isinstance(rc, int) else 1
+        return 0
+    if args.json and args.install:
+        raise GameMasterError("--install asks questions; with --json use --fix <id> for one requirement at a time",
+                              "interactive_in_json")
+    for r in results:
+        sink.text(f"[{'ok' if r.ok else 'missing'}] {r.name}: {r.detail}")
+        if r.hint:
+            sink.text(f"        {r.hint}")
+        sink.event("requirement", id=r.id, name=r.name, ok=r.ok, detail=r.detail, hint=r.hint, fixable=r.fixable)
+    ask = confirm or (lambda q: args.yes or input(f"{q} [y/N] ").strip().lower() == "y")
     install_missing(results, run_step=run, confirm=ask, install=args.install)
     if args.install:
         results = collect(cfg, system)
-        print("after install: " + ("all requirements met" if all(r.ok for r in results)
-                                    else ", ".join(r.name for r in results if not r.ok) + " still missing"))
+        sink.text("after install: " + ("all requirements met" if all(r.ok for r in results)
+                                       else ", ".join(r.name for r in results if not r.ok) + " still missing"))
     return 0 if all(r.ok for r in results) else 1
 
 
@@ -187,8 +220,14 @@ def stale_staging_in(folder: Path) -> list[Path]:
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="gamemaster")
     sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def json_flag(p):
+        p.add_argument("--json", action="store_true",
+                       help="print one JSON event per line (for the GUI and scripts) instead of text")
+
     d = sub.add_parser("detect")
     d.add_argument("input")
+    json_flag(d)
     b = sub.add_parser("build")
     b.add_argument("input")
     b.add_argument("--target", required=True, choices=["mac", "ios"])
@@ -216,19 +255,24 @@ def build_parser() -> argparse.ArgumentParser:
                                       "~/Library/Caches/GameMaster/work); pass an existing <title ID>_build to "
                                       "reuse its extracted files. A folder you name is never cleaned")
     b.add_argument("--cleanup", choices=["ask", "keep", "cheap", "all"], default="ask",
-                   help="after a successful build: ask (default; keeps when there is no terminal), keep the work "
-                        "files, cheap = remove the Xcode build output only, all = remove everything")
+                   help="after a successful build: ask (default; keeps when there is no terminal or with --json), "
+                        "keep the work files, cheap = remove the Xcode build output only, all = remove everything")
     b.add_argument("--dry-run", action="store_true")
+    json_flag(b)
     c = sub.add_parser("clean", help="list, or remove, the work folders GameMaster made (never anything else)")
     c.add_argument("--name", help="the game's name, as given to build --name")
     c.add_argument("--all", action="store_true", help="every GameMaster work folder")
     c.add_argument("--level", choices=["cheap", "all"], default="all",
                    help="cheap = Xcode build output only; all = the whole folder (default)")
     c.add_argument("--dry-run", action="store_true", help="only say how much would be freed")
-    sub.add_parser("doctor")
+    json_flag(c)
+    doc = sub.add_parser("doctor")
+    json_flag(doc)
     s = sub.add_parser("setup", help="check (and with --install, install) what the backends need")
     s.add_argument("--install", action="store_true", help="run the fixes, asking before each one")
     s.add_argument("--yes", action="store_true", help="with --install: do not ask")
+    s.add_argument("--fix", metavar="ID", help="run the fix for one requirement (its id from --json), no questions")
+    json_flag(s)
     return ap
 
 
@@ -237,11 +281,14 @@ def main(argv: list[str] | None = None, *, cfg: Config | None = None, **prefligh
     cfg = cfg or load_config()
     handler = {"detect": cmd_detect, "build": cmd_build, "doctor": cmd_doctor, "setup": cmd_setup,
                "clean": cmd_clean}[args.cmd]
+    sink = Sink(args.json)
     try:
-        return handler(args, cfg, **preflight_opts)
+        code = handler(args, cfg, **preflight_opts)
     except GameMasterError as e:
-        print(f"error: {e}", file=sys.stderr)
-        return 2
+        sink.error(e.code, str(e))
+        code = 2
+    sink.event("done", code=code)       # always the last event; the exit code
+    return code
 
 
 if __name__ == "__main__":

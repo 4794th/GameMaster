@@ -160,6 +160,30 @@ After a successful build it asks what to do with the folder:
   mac-game-porter's Wine runtime in `~/Library/Application Support/MacGamePorter`, and NX2Apple's
   `~/Library/Application Support/nxnative/build-seeds` cache. GameMaster doesn't manage those.
 
+### For front ends and scripts: `--json`
+
+`detect`, `build`, `doctor`, `setup` and `clean` accept `--json`. They then print one JSON object per line instead
+of text, and never ask a question (a front end passes `--cleanup`, and uses `setup --fix <id>` one requirement at a
+time). The last line is always `{"event":"done","code":N}`, the exit code.
+
+| Event | Fields |
+|---|---|
+| `line` | `text`: one line of a backend's output |
+| `stage` | `index`, `total`, `name`, `percent` (or `null`), `done`: parsed from NX2Apple's `[k/n] stage` lines |
+| `error` | `code`, `message`: a problem the user can fix (see below) |
+| `plan` | `steps`: the `argv` and `cwd` of each step (`build --dry-run`) |
+| `detect` | `kind`, `targets` per engine |
+| `doctor` | `problems`: list of `{code, message}` |
+| `requirement` | `id`, `name`, `ok`, `detail`, `hint`, `fixable` (`setup`) |
+| `cleanup` | `choice`, `freed_bytes` (after a successful build) |
+| `work_folders` / `cleaned` | sizes of GameMaster's work folders / what `clean` freed |
+
+Error codes: `backend_missing`, `icloud_output`, `low_disk`, `no_metal`, `stale_staging`, `input_unrecognised`,
+`repack_to_ios`, `target_unavailable`, `missing_keys`, `ios_only_option`, `icon_missing`, `missing_team`,
+`needs_install`, `work_dir_unsupported`, `no_xcode_account`, `phone_not_found`, `several_phones`, `build_failed`,
+`install_failed`, `push_failed`, `romfs_missing`, `xcode_project`, `unknown_requirement`, `needs_user`,
+`unknown_work_folder`, `not_ours`, `bad_level`. Anything else is `error`.
+
 ### The window
 
 `./window/build.sh` builds `build/GameMaster.app`, a small SwiftUI window over the same CLI: pick the input, pick

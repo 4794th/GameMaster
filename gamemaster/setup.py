@@ -1,4 +1,5 @@
 """`gamemaster setup`: check (and, only when asked, install) everything the three backends need."""
+import re
 import shlex
 import shutil
 import subprocess
@@ -27,6 +28,15 @@ class Result:
     detail: str = ""
     steps: list[Step] = field(default_factory=list)     # what would fix it; empty = needs you
     hint: str = ""
+
+    @property
+    def id(self) -> str:
+        """A stable slug for front ends: 'Homebrew packages' -> 'homebrew-packages'."""
+        return re.sub(r"[^a-z0-9]+", "-", self.name.lower()).strip("-")
+
+    @property
+    def fixable(self) -> bool:
+        return not self.ok and bool(self.steps)
 
 
 class RealSystem:

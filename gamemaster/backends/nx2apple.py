@@ -32,7 +32,7 @@ class Nx2AppleBackend:
         src = Path(src)
         needs_keys = src.suffix.lower() != ".nup"          # Switch 2 dumps need no prod.keys
         if needs_keys and keys is None:
-            raise GameMasterError("Switch 1 input needs your prod.keys: pass --keys <file>")
+            raise GameMasterError("Switch 1 input needs your prod.keys: pass --keys <file>", "missing_keys")
         key_args = ["-k", str(keys)] if needs_keys else []
         repo = self.cfg.nx2apple_repo
         if target == Target.IOS:

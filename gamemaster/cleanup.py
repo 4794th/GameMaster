@@ -60,10 +60,10 @@ def listing(root: Path) -> list[tuple[Path, int]]:
 def clean(work: Path, root: Path, level: str, dry_run: bool = False) -> int:
     """Bytes freed (or that would be, with dry_run)."""
     if level not in LEVELS:
-        raise GameMasterError(f"unknown clean level {level!r}: use one of {', '.join(LEVELS)}")
+        raise GameMasterError(f"unknown clean level {level!r}: use one of {', '.join(LEVELS)}", "bad_level")
     work = Path(work)
     if not is_ours(work, root):
-        raise GameMasterError(f"{work} was not created by GameMaster, so it is left alone")
+        raise GameMasterError(f"{work} was not created by GameMaster, so it is left alone", "not_ours")
     if level == "all":
         freed = folder_size(work)
         if not dry_run:
