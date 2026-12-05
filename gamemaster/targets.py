@@ -1,0 +1,33 @@
+"""Which outputs are valid for which input."""
+from enum import Enum
+
+from .detect import InputKind
+from .errors import GameMasterError
+
+
+class Target(Enum):
+    MAC = "mac"
+    IOS = "ios"
+
+
+def allowed_targets(kind: InputKind, engine: str = "default") -> set[Target]:
+    if kind == InputKind.REPACK:
+        return {Target.MAC}
+    if kind == InputKind.SWITCH1:
+        return {Target.MAC, Target.IOS}
+    if kind == InputKind.SWITCH2:
+        return {Target.MAC, Target.IOS} if engine == "nx2apple" else {Target.MAC}
+    return set()
+
+
+def check_target(kind: InputKind, target: Target, engine: str = "default") -> None:
+    if target in allowed_targets(kind, engine):
+        return
+    if kind == InputKind.UNKNOWN:
+        raise GameMasterError("input not recognised: expected a FreeArc repack folder, "
+                              ".nsp/.xci or .nup (and not a mix of them)")
+    if kind == InputKind.REPACK:
+        raise GameMasterError("a Windows repack can only be built for Mac: "
+                              "iPhone/iPad cannot run Wine or Game Porting Toolkit")
+    raise GameMasterError(f"{kind.value} input cannot be built for {target.value} "
+                          f"with the {engine} engine (try --engine nx2apple)")
