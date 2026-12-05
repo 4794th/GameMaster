@@ -46,11 +46,19 @@ def cmd_build(args, cfg, **preflight_opts):
         return 2
     keys = Path(args.keys).expanduser() if args.keys else None
     extra = {}
-    ios_only = args.romfs != "bundle" or args.shader_files or args.install or args.push_romfs
+    ios_only = (args.romfs != "bundle" or args.shader_files or args.install or args.push_romfs
+                or args.icon or args.fallback_icon)
     if ios_only and target != Target.IOS:
-        print("error: --romfs, --shader-files, --install and --push-romfs only apply to --target ios",
-              file=sys.stderr)
+        print("error: --romfs, --shader-files, --install, --push-romfs, --icon and --fallback-icon "
+              "only apply to --target ios", file=sys.stderr)
         return 2
+    for flag, value in (("--icon", args.icon), ("--fallback-icon", args.fallback_icon)):
+        if value:
+            path = Path(value).expanduser()
+            if not path.is_file():
+                print(f"error: {flag}: no such image file: {path}", file=sys.stderr)
+                return 2
+            extra[flag[2:].replace("-", "_")] = path
     if args.install and not args.team:
         print("error: --install needs --team <Apple team ID> (Xcode > Settings > Accounts shows it)",
               file=sys.stderr)
@@ -129,6 +137,9 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--shader-files", action="store_true",
                    help="ios: ship the shader library as many small files instead of one multi-GB "
                         "file (for installers that fail on a huge file)")
+    b.add_argument("--icon", help="ios: the app's home-screen icon, a JPEG or PNG of any size (wins over the game's own)")
+    b.add_argument("--fallback-icon", help="ios: the icon to use only when the game carries none "
+                                           "(a Switch 2 .nup or a dump often does not)")
     b.add_argument("--install", action="store_true",
                    help="ios: build with Xcode under your own team and install on the connected phone "
                         "(no IPA; keeps the Increased Memory Limit entitlement a re-signed IPA loses)")

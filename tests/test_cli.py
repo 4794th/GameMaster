@@ -92,6 +92,38 @@ def test_build_install_is_ios_only(tmp_path, capsys):
     assert "ios" in capsys.readouterr().err
 
 
+def test_build_icon_options_reach_the_builder(tmp_path, capsys):
+    nup = tmp_path / "game.nup"
+    nup.write_bytes(b"")
+    icon = tmp_path / "cover.png"
+    icon.write_bytes(b"png")
+    code = main(["build", str(nup), "--target", "ios", "--engine", "nx2apple", "--icon", str(icon),
+                 "--fallback-icon", str(icon), "--dry-run"], cfg=make_cfg(tmp_path), **OK)
+    assert code == 0
+    out = capsys.readouterr().out
+    assert f"--icon {icon}" in out and f"--fallback-icon {icon}" in out
+
+
+def test_build_icon_file_must_exist(tmp_path, capsys):
+    nup = tmp_path / "game.nup"
+    nup.write_bytes(b"")
+    code = main(["build", str(nup), "--target", "ios", "--engine", "nx2apple",
+                 "--icon", str(tmp_path / "missing.png"), "--dry-run"], cfg=make_cfg(tmp_path), **OK)
+    assert code == 2
+    assert "missing.png" in capsys.readouterr().err
+
+
+def test_build_icon_is_ios_only(tmp_path, capsys):
+    nup = tmp_path / "game.nup"
+    nup.write_bytes(b"")
+    icon = tmp_path / "cover.png"
+    icon.write_bytes(b"png")
+    code = main(["build", str(nup), "--target", "mac", "--icon", str(icon), "--dry-run"],
+                cfg=make_cfg(tmp_path), **OK)
+    assert code == 2
+    assert "--icon" in capsys.readouterr().err
+
+
 def test_build_romfs_separate_is_ios_only(tmp_path, capsys):
     nup = tmp_path / "game.nup"
     nup.write_bytes(b"")

@@ -84,6 +84,7 @@ nxkit_host    = ""                    # value for NXB_NXKIT_HOST, if you use nxb
 gamemaster detect <input>                       # what is this? repack | switch1 | switch2 | unknown
 gamemaster build  <input> --target mac|ios [--name "Game"] [--out DIR] [--keys prod.keys] \
                           [--engine mng|nx2apple] [--romfs separate] [--shader-files] \
+                          [--icon FILE] [--fallback-icon FILE] \
                           [--install --team ID [--device UDID] [--push-romfs] [--work-dir DIR]] [--dry-run]
 gamemaster doctor                               # backends, Metal toolchain, leftover staging folders
 gamemaster setup  [--install] [--yes]           # see Requirements
@@ -124,6 +125,9 @@ gamemaster build ~/Downloads/game.nup --target ios --engine nx2apple --name "My 
   app; do it on the first install and whenever the game version changes, not on every reinstall.
 - `--device <UDID>` picks the phone when more than one is connected; `--work-dir` reuses an existing
   `<title ID>_build` folder instead of extracting again.
+- A Switch 2 `.nup` often carries no icon, so the home-screen icon is blank. Give one with `--icon image.png`
+  (a JPEG or PNG of any size; it wins over the game's own), or `--fallback-icon image.png` to use it only when the
+  game has none. Both are for iPhone/iPad builds.
 - The first launch of the game builds its graphics pipelines on the phone ("preparing shaders"): about 20 minutes
   on an iPhone with an A20 Pro, once.
 

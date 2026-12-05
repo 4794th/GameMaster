@@ -28,7 +28,8 @@ class Nx2AppleBackend:
 
     def plan(self, src: Path, target: Target, out: Path, name: str, keys: Path | None,
              romfs: str = "bundle", shader_files: bool = False,
-             install: InstallRequest | None = None) -> list[Step]:
+             install: InstallRequest | None = None, icon: Path | None = None,
+             fallback_icon: Path | None = None) -> list[Step]:
         src = Path(src)
         needs_keys = src.suffix.lower() != ".nup"          # Switch 2 dumps need no prod.keys
         if needs_keys and keys is None:
@@ -43,11 +44,14 @@ class Nx2AppleBackend:
             # caller's shell (e.g. another project's) would be picked instead: put NX2Apple's first.
             env = ({"PATH": f"{venv / 'bin'}:{os.environ.get('PATH', '')}", "VIRTUAL_ENV": str(venv)}
                    if venv_python.exists() else {})
+            # --icon always wins; --fallback-icon only when the game carries none (a NUP or dump may not)
+            icon_args = ([*("--icon", str(icon))] if icon else []) + \
+                        ([*("--fallback-icon", str(fallback_icon))] if fallback_icon else [])
             if install:
-                work = install.work_dir or Path.home() / "Library/Caches/GameMaster/nx2apple" / name
+                work =install.work_dir or Path.home() / "Library/Caches/GameMaster/nx2apple" / name
                 prepare = [python, "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args,
                            "--app-name", name, "--prepare-xcode", "--team-id", install.team,
-                           "--work-dir", str(work)]
+                           "--work-dir", str(work), *icon_args]
                 finish = [sys.executable, "-m", "gamemaster.ios_install", "--work-dir", str(work),
                           "--team", install.team, "--nx2apple-repo", str(repo)]
                 if install.device:
@@ -62,7 +66,7 @@ class Nx2AppleBackend:
             if shader_files:                    # the shader library as many files, not one multi-GB file
                 romfs_args.append("--shader-files")
             return [Step([python, "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args,
-                          "--app-name", name, *romfs_args, "-o", str(ipa)], repo, env)]
+                          "--app-name", name, *romfs_args, *icon_args, "-o", str(ipa)], repo, env)]
         app = Path(out) / f"{name}.app"
         work = Path.home() / "Library/Caches/NX2Apple/nxkit" / name
         argv = [self.cfg.nxb, "build", str(src), *key_args, "--platform", "mac",

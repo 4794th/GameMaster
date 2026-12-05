@@ -85,6 +85,27 @@ def test_ios_install_default_work_dir_is_a_cache_folder_named_after_the_game(tmp
     assert "--device" not in steps[1].argv and "--push-romfs" not in steps[1].argv
 
 
+def test_ios_icon_and_fallback_icon_are_passed_through(tmp_path):
+    steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None,
+                                                icon=Path("/i/a b.png"), fallback_icon=Path("/i/c.jpg"))
+    argv = steps[0].argv
+    assert argv[argv.index("--icon") + 1] == "/i/a b.png"
+    assert argv[argv.index("--fallback-icon") + 1] == "/i/c.jpg"
+
+
+def test_ios_install_prepare_step_gets_the_icons_too(tmp_path):
+    from gamemaster.backends.nx2apple import InstallRequest
+    steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None,
+                                                install=InstallRequest(team="T"), icon=Path("/i/a.png"))
+    assert steps[0].argv[steps[0].argv.index("--icon") + 1] == "/i/a.png"
+    assert "--icon" not in steps[1].argv
+
+
+def test_ios_without_icons_passes_neither_flag(tmp_path):
+    argv = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None)[0].argv
+    assert "--icon" not in argv and "--fallback-icon" not in argv
+
+
 def test_ios_default_passes_no_romfs_flag(tmp_path):
     steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None)
     assert "--romfs" not in steps[0].argv
