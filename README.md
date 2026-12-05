@@ -83,7 +83,8 @@ nxkit_host    = ""                    # value for NXB_NXKIT_HOST, if you use nxb
 ```sh
 gamemaster detect <input>                       # what is this? repack | switch1 | switch2 | unknown
 gamemaster build  <input> --target mac|ios [--name "Game"] [--out DIR] [--keys prod.keys] \
-                          [--engine mng|nx2apple] [--dry-run]
+                          [--engine mng|nx2apple] [--romfs separate] [--shader-files] \
+                          [--install --team ID [--device UDID] [--push-romfs] [--work-dir DIR]] [--dry-run]
 gamemaster doctor                               # backends, Metal toolchain, leftover staging folders
 gamemaster setup  [--install] [--yes]           # see Requirements
 ```
@@ -105,7 +106,26 @@ Builds take hours (extraction, shader translation). They are resumable: rerun th
 the backend prints is also written to `~/Library/Logs/GameMaster/<name>.log`. Ctrl-C stops the build and its
 child processes cleanly.
 
-**iPhone/iPad builds produce an IPA only.** Installing it on the device is up to NX2Apple's launcher or Xcode.
+**iPhone/iPad builds produce an IPA by default.** Installing that IPA is up to you, and a third-party signer
+(Sideloadly) can strip the Increased Memory Limit entitlement the games need, so the game closes at start-up with
+`FATAL reserve guest AS … requires com.apple.developer.kernel.increased-memory-limit` in the app's `log.txt`.
+
+**`--install` avoids that.** It builds the Xcode project with your own team and installs it on the connected phone,
+so Xcode signs the app and the entitlement stays (a free Apple ID works):
+
+```sh
+# one-time: Xcode > Settings > Accounts > add your Apple ID; plug in and unlock the phone; brew install libimobiledevice
+gamemaster build ~/Downloads/game.nup --target ios --engine nx2apple --name "My Game" \
+                 --install --team <your team ID> --push-romfs
+```
+
+- `--team` is the team ID Xcode shows for your Apple ID (ten characters).
+- `--push-romfs` copies the game files (tens of GB, about 30 MB/s over USB) to the phone. They are not inside the
+  app; do it on the first install and whenever the game version changes, not on every reinstall.
+- `--device <UDID>` picks the phone when more than one is connected; `--work-dir` reuses an existing
+  `<title ID>_build` folder instead of extracting again.
+- The first launch of the game builds its graphics pipelines on the phone ("preparing shaders"): about 20 minutes
+  on an iPhone with an A20 Pro, once.
 
 ### The window
 
@@ -129,6 +149,7 @@ the output (iPhone/iPad is disabled for Windows installers), press Start, watch 
 | Path | Command building | Run through GameMaster end to end |
 |---|---|---|
 | Switch 2 `.nup` -> iPhone IPA (NX2Apple) | tested | **yes**, one build |
+| Switch 2 `.nup` -> iPhone, signed by Xcode and installed (`--install`) | tested | the same steps were run by hand and the game started on an iPhone (free Apple ID); `--install` itself not yet run end to end |
 | Switch 2 `.nup` -> Mac app (MacNativeGames) | tested | not yet (built directly with `build_app.py`) |
 | Windows installer -> Mac app (mac-game-porter) | tested | not yet |
 | Switch 1 -> Mac / iPhone (NX2Apple) | tested | not yet |
@@ -145,6 +166,9 @@ Each backend is pinned to the commit it was tested against in
 | `... is in an iCloud-synced folder` | Pass `--out` pointing outside Desktop/Documents, e.g. `~/Applications` |
 | `the current Python ... is missing modules` | Run `gamemaster setup --install` so NX2Apple's `.venv` exists |
 | `engine/scripts/build_ipa_from_nsp.py: No such file` | NX2Apple's engine isn't synced: `gamemaster setup --install` |
+| `Xcode has no Apple ID to sign with` | Xcode > Settings > Accounts > add your Apple ID, then rerun (`--install`) |
+| `found 0 connected iPhones; pass --device` | Plug in and unlock the phone, `brew install libimobiledevice`, or pass `--device <UDID>` |
+| App closes at start-up, `log.txt` says `increased-memory-limit` | The app was re-signed by a tool that dropped the entitlement: use `--install` |
 | `input not recognised` | The folder must hold exactly one kind of input: a `setup.exe` plus FreeArc archives, or `.nsp`/`.xci`, or a `.nup` |
 | `... a leftover staging folder` | Delete the named `.app.ready` folder yourself and rerun |
 

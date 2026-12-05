@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from gamemaster.cli import main
 from gamemaster.config import Config
 
@@ -36,6 +38,67 @@ def test_build_dry_run_prints_porter_argv(tmp_path, capsys):
     assert "porter.sh install" in out
     assert "'Test Game'" in out          # shell-quoted: spaces stay one argument
     assert not (tmp_path / "Applications").exists()
+
+
+def test_build_ios_romfs_separate_reaches_the_builder(tmp_path, capsys):
+    nup = tmp_path / "game.nup"
+    nup.write_bytes(b"")
+    code = main(["build", str(nup), "--target", "ios", "--engine", "nx2apple",
+                 "--romfs", "separate", "--dry-run"],
+                cfg=make_cfg(tmp_path), **OK)
+    assert code == 0
+    assert "--romfs separate" in capsys.readouterr().out
+
+
+def test_build_ios_shader_files_reaches_the_builder(tmp_path, capsys):
+    nup = tmp_path / "game.nup"
+    nup.write_bytes(b"")
+    code = main(["build", str(nup), "--target", "ios", "--engine", "nx2apple",
+                 "--shader-files", "--dry-run"], cfg=make_cfg(tmp_path), **OK)
+    assert code == 0
+    assert "--shader-files" in capsys.readouterr().out
+
+
+def test_build_ios_install_plans_prepare_and_install(tmp_path, capsys):
+    nup = tmp_path / "game.nup"
+    nup.write_bytes(b"")
+    code = main(["build", str(nup), "--target", "ios", "--engine", "nx2apple", "--install",
+                 "--team", "TEAM123456", "--dry-run"], cfg=make_cfg(tmp_path), **OK)
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "--prepare-xcode" in out and "gamemaster.ios_install" in out
+
+
+@pytest.mark.parametrize("extra, message", [
+    (["--install"], "--team"),
+    (["--team", "T"], "--install"),
+    (["--push-romfs"], "--install"),
+])
+def test_build_install_flag_combinations_are_refused(tmp_path, capsys, extra, message):
+    nup = tmp_path / "game.nup"
+    nup.write_bytes(b"")
+    code = main(["build", str(nup), "--target", "ios", "--engine", "nx2apple", "--dry-run", *extra],
+                cfg=make_cfg(tmp_path), **OK)
+    assert code == 2
+    assert message in capsys.readouterr().err
+
+
+def test_build_install_is_ios_only(tmp_path, capsys):
+    nup = tmp_path / "game.nup"
+    nup.write_bytes(b"")
+    code = main(["build", str(nup), "--target", "mac", "--install", "--team", "T", "--dry-run"],
+                cfg=make_cfg(tmp_path), **OK)
+    assert code == 2
+    assert "ios" in capsys.readouterr().err
+
+
+def test_build_romfs_separate_is_ios_only(tmp_path, capsys):
+    nup = tmp_path / "game.nup"
+    nup.write_bytes(b"")
+    code = main(["build", str(nup), "--target", "mac", "--romfs", "separate", "--dry-run"],
+                cfg=make_cfg(tmp_path), **OK)
+    assert code == 2
+    assert "--romfs" in capsys.readouterr().err
 
 
 def test_build_repack_ios_exit_2(tmp_path, capsys):

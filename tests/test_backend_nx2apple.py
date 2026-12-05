@@ -43,6 +43,53 @@ def test_ios_puts_the_repo_venv_first_on_path(tmp_path, monkeypatch):
     assert env["VIRTUAL_ENV"] == str(c.nx2apple_repo / ".venv")
 
 
+def test_ios_romfs_separate_keeps_game_files_out_of_the_ipa(tmp_path):
+    steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None,
+                                                romfs="separate")
+    argv = steps[0].argv
+    assert argv[argv.index("--romfs") + 1] == "separate"
+
+
+def test_ios_shader_files_splits_the_shader_library(tmp_path):
+    steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None,
+                                                shader_files=True)
+    assert "--shader-files" in steps[0].argv
+
+
+def test_ios_install_prepares_the_xcode_project_then_installs(tmp_path):
+    from gamemaster.backends.nx2apple import InstallRequest
+    c = cfg(tmp_path)
+    req = InstallRequest(team="TEAM123456", device="UDID-1", push_romfs=True, work_dir=Path("/w/g"))
+    steps = Nx2AppleBackend(c).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None, install=req)
+    assert len(steps) == 2
+    prep = steps[0].argv
+    assert "--prepare-xcode" in prep
+    assert prep[prep.index("--team-id") + 1] == "TEAM123456"
+    assert prep[prep.index("--work-dir") + 1] == "/w/g"
+    assert "-o" not in prep                         # no IPA is made
+    inst = steps[1].argv
+    assert inst[1:3] == ["-m", "gamemaster.ios_install"]
+    assert inst[inst.index("--team") + 1] == "TEAM123456"
+    assert inst[inst.index("--device") + 1] == "UDID-1"
+    assert inst[inst.index("--work-dir") + 1] == "/w/g"
+    assert inst[inst.index("--nx2apple-repo") + 1] == str(c.nx2apple_repo)
+    assert "--push-romfs" in inst
+
+
+def test_ios_install_default_work_dir_is_a_cache_folder_named_after_the_game(tmp_path):
+    from gamemaster.backends.nx2apple import InstallRequest
+    steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "My Game", None,
+                                                install=InstallRequest(team="T"))
+    work = steps[0].argv[steps[0].argv.index("--work-dir") + 1]
+    assert work == str(Path.home() / "Library/Caches/GameMaster/nx2apple/My Game")
+    assert "--device" not in steps[1].argv and "--push-romfs" not in steps[1].argv
+
+
+def test_ios_default_passes_no_romfs_flag(tmp_path):
+    steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None)
+    assert "--romfs" not in steps[0].argv
+
+
 def test_mac_argv_uses_nxb(tmp_path):
     c = cfg(tmp_path, nxb="/opt/nxb/nxb", nxkit_host="/opt/nxb/nxkit-host")
     steps = Nx2AppleBackend(c).plan(Path("/g/Hades 2"), Target.MAC, Path("/Users/me/Applications"),

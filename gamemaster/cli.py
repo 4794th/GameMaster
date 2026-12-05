@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from .backends.mng import MngBackend
-from .backends.nx2apple import Nx2AppleBackend
+from .backends.nx2apple import InstallRequest, Nx2AppleBackend
 from .backends.porter import PorterBackend
 from .config import Config, load_config
 from .detect import InputKind, detect
@@ -45,7 +45,27 @@ def cmd_build(args, cfg, **preflight_opts):
             print(f"error: {p}", file=sys.stderr)
         return 2
     keys = Path(args.keys).expanduser() if args.keys else None
-    steps = _backend(kind, args.engine, cfg).plan(src, target, out, name, keys)
+    extra = {}
+    ios_only = args.romfs != "bundle" or args.shader_files or args.install or args.push_romfs
+    if ios_only and target != Target.IOS:
+        print("error: --romfs, --shader-files, --install and --push-romfs only apply to --target ios",
+              file=sys.stderr)
+        return 2
+    if args.install and not args.team:
+        print("error: --install needs --team <Apple team ID> (Xcode > Settings > Accounts shows it)",
+              file=sys.stderr)
+        return 2
+    if (args.team or args.device or args.push_romfs) and not args.install:
+        print("error: --team, --device and --push-romfs need --install", file=sys.stderr)
+        return 2
+    if args.install:
+        extra["install"] = InstallRequest(team=args.team, device=args.device, push_romfs=args.push_romfs,
+                                          work_dir=Path(args.work_dir).expanduser() if args.work_dir else None)
+    if args.romfs != "bundle":
+        extra["romfs"] = args.romfs
+    if args.shader_files:
+        extra["shader_files"] = True
+    steps = _backend(kind, args.engine, cfg).plan(src, target, out, name, keys, **extra)
     if args.dry_run:
         for s in steps:
             print(shlex.join(s.argv), f"(in {s.cwd})")
@@ -103,6 +123,21 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--out")
     b.add_argument("--keys")
     b.add_argument("--engine", choices=["default", "mng", "nx2apple"], default="default")
+    b.add_argument("--romfs", choices=["bundle", "separate"], default="bundle",
+                   help="ios: 'separate' keeps the game files out of the IPA (small install; copy them "
+                        "to the phone once with the push_romfs.sh command the build prints)")
+    b.add_argument("--shader-files", action="store_true",
+                   help="ios: ship the shader library as many small files instead of one multi-GB "
+                        "file (for installers that fail on a huge file)")
+    b.add_argument("--install", action="store_true",
+                   help="ios: build with Xcode under your own team and install on the connected phone "
+                        "(no IPA; keeps the Increased Memory Limit entitlement a re-signed IPA loses)")
+    b.add_argument("--team", help="with --install: your Apple team ID (Xcode > Settings > Accounts)")
+    b.add_argument("--device", help="with --install: the phone's UDID (default: the one connected)")
+    b.add_argument("--push-romfs", action="store_true",
+                   help="with --install: also copy the game files to the phone (needed once per game version)")
+    b.add_argument("--work-dir", help="with --install: build folder (default ~/Library/Caches/GameMaster/...); "
+                                      "pass an existing <title ID>_build to reuse its extracted files")
     b.add_argument("--dry-run", action="store_true")
     sub.add_parser("doctor")
     s = sub.add_parser("setup", help="check (and with --install, install) what the backends need")

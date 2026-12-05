@@ -3,6 +3,8 @@
 Commands follow NX2Apple's BUILDING.md. Installing the IPA on a paired device is not done here.
 """
 import os
+import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import Config
@@ -11,11 +13,22 @@ from ..targets import Target
 from .base import Step
 
 
+@dataclass
+class InstallRequest:
+    """Build with Xcode under the user's own team and install on the phone (keeps the memory entitlement)."""
+    team: str
+    device: str | None = None
+    push_romfs: bool = False
+    work_dir: Path | None = None
+
+
 class Nx2AppleBackend:
     def __init__(self, cfg: Config):
         self.cfg = cfg
 
-    def plan(self, src: Path, target: Target, out: Path, name: str, keys: Path | None) -> list[Step]:
+    def plan(self, src: Path, target: Target, out: Path, name: str, keys: Path | None,
+             romfs: str = "bundle", shader_files: bool = False,
+             install: InstallRequest | None = None) -> list[Step]:
         src = Path(src)
         needs_keys = src.suffix.lower() != ".nup"          # Switch 2 dumps need no prod.keys
         if needs_keys and keys is None:
@@ -30,9 +43,26 @@ class Nx2AppleBackend:
             # caller's shell (e.g. another project's) would be picked instead: put NX2Apple's first.
             env = ({"PATH": f"{venv / 'bin'}:{os.environ.get('PATH', '')}", "VIRTUAL_ENV": str(venv)}
                    if venv_python.exists() else {})
+            if install:
+                work = install.work_dir or Path.home() / "Library/Caches/GameMaster/nx2apple" / name
+                prepare = [python, "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args,
+                           "--app-name", name, "--prepare-xcode", "--team-id", install.team,
+                           "--work-dir", str(work)]
+                finish = [sys.executable, "-m", "gamemaster.ios_install", "--work-dir", str(work),
+                          "--team", install.team, "--nx2apple-repo", str(repo)]
+                if install.device:
+                    finish += ["--device", install.device]
+                if install.push_romfs:
+                    finish.append("--push-romfs")
+                return [Step(prepare, repo, env), Step(finish, repo, env)]
             ipa = Path(out) / f"{name}.ipa"
+            # 'separate' keeps the game files out of the IPA (a small install); they are copied to the
+            # phone once with the push_romfs.sh command the build prints at the end.
+            romfs_args = ["--romfs", romfs] if romfs != "bundle" else []
+            if shader_files:                    # the shader library as many files, not one multi-GB file
+                romfs_args.append("--shader-files")
             return [Step([python, "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args,
-                          "--app-name", name, "-o", str(ipa)], repo, env)]
+                          "--app-name", name, *romfs_args, "-o", str(ipa)], repo, env)]
         app = Path(out) / f"{name}.app"
         work = Path.home() / "Library/Caches/NX2Apple/nxkit" / name
         argv = [self.cfg.nxb, "build", str(src), *key_args, "--platform", "mac",
