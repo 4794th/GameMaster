@@ -22,7 +22,9 @@ class Nx2AppleBackend:
         key_args = ["-k", str(keys)] if needs_keys else []
         repo = self.cfg.nx2apple_repo
         if target == Target.IOS:
-            return [Step(["python3", "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args], repo)]
+            venv_python = Path(repo) / ".venv/bin/python"          # has the pip packages BUILDING.md installs
+            python = str(venv_python) if venv_python.exists() else "python3"
+            return [Step([python, "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args], repo)]
         app = Path(out) / f"{name}.app"
         work = Path.home() / "Library/Caches/NX2Apple/nxkit" / name
         argv = [self.cfg.nxb, "build", str(src), *key_args, "--platform", "mac",

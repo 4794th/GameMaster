@@ -22,6 +22,15 @@ def test_ios_argv_builds_ipa_with_keys(tmp_path):
     assert steps[0].cwd == c.nx2apple_repo
 
 
+def test_ios_uses_the_repo_venv_python_when_present(tmp_path):
+    c = cfg(tmp_path)
+    venv_python = c.nx2apple_repo / ".venv/bin/python"
+    venv_python.parent.mkdir(parents=True)
+    venv_python.write_text("")
+    steps = Nx2AppleBackend(c).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None)
+    assert steps[0].argv[0] == str(venv_python)
+
+
 def test_mac_argv_uses_nxb(tmp_path):
     c = cfg(tmp_path, nxb="/opt/nxb/nxb", nxkit_host="/opt/nxb/nxkit-host")
     steps = Nx2AppleBackend(c).plan(Path("/g/Hades 2"), Target.MAC, Path("/Users/me/Applications"),
