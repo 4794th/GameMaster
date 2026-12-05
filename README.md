@@ -55,7 +55,35 @@ gamemaster setup --install    # fix what it can, asking before each step (add --
 shown to you first) and the Brew packages, downloads the Metal Toolchain, and prepares NX2Apple's engine.
 **Xcode it cannot install**: it tells you where to get it.
 
-## Install
+## The app (no Terminal needed)
+
+Download `GameMaster-<version>.zip` from the [Releases](https://github.com/4794th/GameMaster/releases) page, unzip it
+and drag **GameMaster** to your Applications folder. It needs an Apple silicon Mac with macOS 13 or later.
+
+**The first time you open it,** macOS will say it can't verify the app (it is not signed with a paid Apple Developer
+ID, so it is not notarized). Right-click the app, choose **Open**, then **Open** again. You only do this once.
+
+Then the app walks you through it:
+
+1. **Welcome**, and a one-time **Prepare GameMaster** step (about a minute, needs internet). It installs GameMaster's
+   own copy of Python in `~/Library/Application Support/GameMaster`, so nothing else on your Mac is changed.
+2. **Setup**: a checklist of what your Mac needs (Homebrew, Xcode and its Metal toolchain, a few small programs, the
+   three helper tools). It fixes what it can with one press, and explains in plain words what only you can do:
+   installing Xcode, adding your Apple ID in Xcode, and Homebrew's installer (it asks for your Mac password, so it
+   runs in Terminal; the app copies the command for you).
+3. **Build a game**: drop in a Windows installer folder or a Switch dump, choose Mac or iPhone, choose options, check the
+   summary (including disk space), press Start. Progress shows stage by stage; Cancel stops it cleanly.
+4. **When it finishes**: Show in Finder (or "installed on your iPhone"), and the choice to keep the work files or clear
+   them. **Storage** lists what GameMaster's files take and clears them on request.
+
+The app contains no build logic. It runs the same `gamemaster` command described below, with `--json`, and shows
+the result. To build it yourself: `./window/build.sh` (needs Xcode); to test it: `cd window && swift test`.
+`GameMaster --bootstrap` (inside the app bundle) runs the first-run setup without a window, for testing and CI.
+
+> The app's logic (events, options, errors, first-run setup) is covered by automated tests, and the first-run setup
+> has been run on an empty account. The screens themselves have not yet been used by a person, so expect rough edges.
+
+## Install the command line
 
 ```sh
 git clone https://github.com/4794th/GameMaster.git
@@ -76,7 +104,10 @@ mng_python    = "python3.15"          # the Python MacNativeGames' build_app.py 
 default_out   = "~/Applications"
 nxb           = "nxb"                 # NX2Apple's nxkit builder (for Mac builds via nxkit)
 nxkit_host    = ""                    # value for NXB_NXKIT_HOST, if you use nxb
+work_root     = "~/Library/Caches/GameMaster/work"
 ```
+
+`GAMEMASTER_CONFIG=<file>` makes GameMaster read another config file (the app uses this for its own checkouts).
 
 ## Use
 
@@ -187,10 +218,9 @@ Error codes: `backend_missing`, `icloud_output`, `low_disk`, `no_metal`, `stale_
 `install_failed`, `push_failed`, `romfs_missing`, `xcode_project`, `unknown_requirement`, `needs_user`,
 `unknown_work_folder`, `not_ours`, `bad_level`, `interactive_in_json`. Anything else is `error`.
 
-### The window
+### The app
 
-`./window/build.sh` builds `build/GameMaster.app`, a small SwiftUI window over the same CLI: pick the input, pick
-the output (iPhone/iPad is disabled for Windows installers), press Start, watch the log. It has no logic of its own.
+See [The app](#the-app-no-terminal-needed). It drives everything above through `--json`.
 
 ## What GameMaster protects you from
 

@@ -193,6 +193,23 @@ def test_setup_fix_stops_at_the_first_failing_step(tmp_path):
     assert code == 1 and len(ran) == 1
 
 
+def test_setup_fix_creates_a_missing_working_folder_before_running(tmp_path, monkeypatch):
+    # In the app, backends are cloned into a folder that does not exist yet (Application Support/.../backends).
+    cfg = Config(tmp_path / "backends/mac-game-porter", tmp_path / "backends/NX2Apple", tmp_path / "backends/MNG",
+                 "python3.15", tmp_path / "out")
+    seen = []
+
+    class Done:
+        returncode = 0
+
+    def fake_run(argv, cwd=None, **kw):
+        seen.append((argv[:2], Path(cwd).is_dir()))
+        return Done()
+    monkeypatch.setattr("gamemaster.cli.subprocess.run", fake_run)
+    assert main(["setup", "--fix", "nx2apple-repo"], cfg=cfg, system=Missing()) == 0
+    assert seen and all(existed for _, existed in seen)
+
+
 def test_setup_fix_unknown_id_is_an_error(tmp_path, capsys):
     cfg = Config(tmp_path / "a", tmp_path / "b", tmp_path / "c", "python3.15", tmp_path / "out")
     code = main(["setup", "--fix", "nope", "--json"], cfg=cfg, system=Missing(), run_step=lambda s: 0)

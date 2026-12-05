@@ -184,6 +184,20 @@ final class ErrorCatalogTests: XCTestCase {
     }
 }
 
+final class WorkFolderTests: XCTestCase {
+    // The same cases as tests/test_cleanup.py, so the app and the CLI can never name a folder differently.
+    func testSlugMatchesThePythonRule() {
+        XCTAssertEqual(WorkFolders.slug("The Legend: Zelda/OoT"), "The-Legend-Zelda-OoT")
+        XCTAssertEqual(WorkFolders.slug("Ocarina of Time"), "Ocarina-of-Time")
+        XCTAssertEqual(WorkFolders.slug("///"), "game")
+        XCTAssertEqual(WorkFolders.slug(""), "game")
+        XCTAssertEqual(WorkFolders.slug("  My  Game!! "), "My-Game")
+        XCTAssertEqual(WorkFolders.slug("keep_dots.and-dashes"), "keep_dots.and-dashes")
+        XCTAssertEqual(WorkFolders.slug("Pokémon"), "Pok-mon")
+        XCTAssertEqual(WorkFolders.slug("-lead"), "lead")
+    }
+}
+
 final class RuntimeTests: XCTestCase {
     private func makeHome() throws -> URL {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gm-test-\(UUID().uuidString)")
@@ -195,6 +209,12 @@ final class RuntimeTests: XCTestCase {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "#!/bin/sh\n".write(to: url, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+    }
+
+    func testHomeCanBeOverriddenForTesting() {
+        XCTAssertEqual(Runtime.homeDirectory(environment: ["GAMEMASTER_HOME": "/tmp/h"]).path, "/tmp/h")
+        XCTAssertEqual(Runtime.homeDirectory(environment: [:]), FileManager.default.homeDirectoryForCurrentUser)
+        XCTAssertEqual(Runtime.homeDirectory(environment: ["GAMEMASTER_HOME": ""]), FileManager.default.homeDirectoryForCurrentUser)
     }
 
     func testNothingInstalledMeansNoRuntime() throws {
@@ -231,8 +251,10 @@ final class RuntimeTests: XCTestCase {
         XCTAssertTrue(parts.contains("/opt/homebrew/bin") && parts.contains("/custom"))
         XCTAssertEqual(parts.filter { $0 == "/usr/bin" }.count, 1)
         XCTAssertEqual(env["GAMEMASTER_CONFIG"], support.appendingPathComponent("config.toml").path)
+        XCTAssertEqual(env["UV_PYTHON_INSTALL_DIR"], support.appendingPathComponent("python").path)
         let dev = Runtime(cli: URL(fileURLWithPath: "/x/gamemaster"), source: .developer, supportDir: support)
         XCTAssertNil(dev.environment(base: [:])["GAMEMASTER_CONFIG"])
+        XCTAssertNil(dev.environment(base: [:])["UV_PYTHON_INSTALL_DIR"])
     }
 
     func testManagedConfigPointsAtApplicationSupport() {
@@ -268,9 +290,24 @@ final class BootstrapTests: XCTestCase {
         XCTAssertEqual(plan.map(\.title), ["Installing Python 3.14", "Creating GameMaster's environment",
                                            "Installing GameMaster", "Checking GameMaster"])
         let venv = support.appendingPathComponent("venv").path
+        let own = ["UV_PYTHON_INSTALL_DIR": support.appendingPathComponent("python").path]
+        XCTAssertEqual(plan[0].arguments, ["python", "install", "--no-bin", "3.14"])
+        XCTAssertEqual(plan[0].environment, own)                 // the app's Python stays in the app's folder
+        XCTAssertEqual(plan[1].environment, own)
         XCTAssertEqual(plan[1].arguments, ["venv", "--python", "3.14", "--allow-existing", venv])
         XCTAssertEqual(plan[2].arguments, ["pip", "install", "--python", venv + "/bin/python", "--reinstall", source.path])
         XCTAssertEqual(plan[3].executable, venv + "/bin/python")
+    }
+
+    func testExistingUVPrefersASystemOneUnlessIgnored() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("gm-test-\(UUID().uuidString)")
+        let support = Runtime.supportDirectory(home: home)
+        XCTAssertNil(Bootstrap.existingUV(supportDir: support, environment: ["GAMEMASTER_IGNORE_SYSTEM_UV": "1"]))
+        let own = support.appendingPathComponent("bin/uv")
+        try FileManager.default.createDirectory(at: own.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "#!/bin/sh\n".write(to: own, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: own.path)
+        XCTAssertEqual(Bootstrap.existingUV(supportDir: support, environment: ["GAMEMASTER_IGNORE_SYSTEM_UV": "1"]), own.path)
     }
 
     func testTheVersionMarker() throws {
@@ -305,6 +342,41 @@ final class RunnerTests: XCTestCase {
         wait(for: [done], timeout: 10)
         XCTAssertEqual(lines, ["one", "two", "last"])
         XCTAssertEqual(code, 3)
+    }
+
+    func testASilentProgramStillReportsItsExit() throws {
+        let done = expectation(description: "exit")
+        var code: Int32 = -1
+        try ProcessRunner().start(executable: URL(fileURLWithPath: "/usr/bin/true"), arguments: [], environment: [:],
+                                  onLine: { _ in }, onExit: { code = $0; done.fulfill() })
+        wait(for: [done], timeout: 10)
+        XCTAssertEqual(code, 0)
+    }
+
+    func testExitIsReportedWhileTheMainThreadSpinsTheRunLoopOnly() throws {
+        // What the headless bootstrap does: no XCTest expectation, just a polled flag and the run loop.
+        final class Flag { var done = false; var code: Int32 = -1 }
+        let flag = Flag()
+        try ProcessRunner().start(executable: URL(fileURLWithPath: "/bin/mkdir"), arguments: ["-p", NSTemporaryDirectory() + "gm-\(UUID().uuidString)"],
+                                  environment: [:], onLine: { _ in }, onExit: { flag.code = $0; flag.done = true })
+        let deadline = Date().addingTimeInterval(10)
+        while !flag.done && Date() < deadline { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
+        XCTAssertTrue(flag.done, "the exit was never reported")
+        XCTAssertEqual(flag.code, 0)
+    }
+
+    func testALingeringGrandchildDoesNotBlockTheExit() throws {
+        // The shell exits at once but leaves a background sleep holding the output pipe open.
+        let sh = try script("echo hello; sleep 30 &\nexit 0")
+        let done = expectation(description: "exit")
+        var lines: [String] = []
+        let lock = NSLock()
+        let t0 = Date()
+        try ProcessRunner().start(executable: sh, arguments: [], environment: [:],
+                                  onLine: { lock.lock(); lines.append($0); lock.unlock() }, onExit: { _ in done.fulfill() })
+        wait(for: [done], timeout: 10)
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 8)
+        XCTAssertEqual(lines, ["hello"])
     }
 
     func testCancelStopsALongRun() throws {

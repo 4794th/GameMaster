@@ -1,0 +1,42 @@
+name: release
+
+# Builds the macOS app and attaches the zip to a GitHub release when a version tag is pushed (for example v0.2.0),
+# or builds it without publishing when started by hand. The app is ad-hoc signed, not notarized.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  app:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Python tests
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest -q
+      - name: Swift tests
+        run: swift test --package-path window
+      - name: Build the app
+        run: ./window/build.sh
+      - name: First-run smoke test in an empty home folder
+        run: |
+          export GAMEMASTER_HOME="$(mktemp -d)"
+          export GAMEMASTER_IGNORE_SYSTEM_UV=1
+          build/GameMaster.app/Contents/MacOS/GameMaster --bootstrap
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GameMaster-app
+          path: build/GameMaster-*.zip
+      - name: Publish to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/GameMaster-*.zip --title "GameMaster $GITHUB_REF_NAME" --generate-notes

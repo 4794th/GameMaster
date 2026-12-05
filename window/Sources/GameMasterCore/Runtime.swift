@@ -12,11 +12,21 @@ public struct Runtime: Equatable {
     public var source: Source
     public var supportDir: URL
 
+    /// The user's home folder. GAMEMASTER_HOME overrides it, so the first run can be tested in an empty account
+    /// (FileManager ignores $HOME).
+    public static func homeDirectory(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        if let path = environment["GAMEMASTER_HOME"], !path.isEmpty { return URL(fileURLWithPath: path, isDirectory: true) }
+        return FileManager.default.homeDirectoryForCurrentUser
+    }
+
     public static func supportDirectory(home: URL) -> URL {
         home.appendingPathComponent("Library/Application Support/GameMaster", isDirectory: true)
     }
 
     public static func venvDirectory(supportDir: URL) -> URL { supportDir.appendingPathComponent("venv", isDirectory: true) }
+
+    /// Where the app's own Python (installed by uv) lives, so removing the app's folder removes it too.
+    public static func pythonDirectory(supportDir: URL) -> URL { supportDir.appendingPathComponent("python", isDirectory: true) }
 
     public static func locate(home: URL = FileManager.default.homeDirectoryForCurrentUser,
                               environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -51,6 +61,7 @@ public struct Runtime: Equatable {
         env["PYTHONUNBUFFERED"] = "1"
         if source == .managed {      // the app's own backend checkouts; a developer keeps their ~/.config file
             env["GAMEMASTER_CONFIG"] = supportDir.appendingPathComponent("config.toml").path
+            env["UV_PYTHON_INSTALL_DIR"] = Runtime.pythonDirectory(supportDir: supportDir).path
         }
         return env
     }

@@ -181,7 +181,10 @@ def cmd_doctor(args, cfg, **preflight_opts):
 def cmd_setup(args, cfg, *, system=None, run_step=None, confirm=None, **_):
     sink = Sink(args.json)
     results = collect(cfg, system)
-    run = run_step or (lambda step: subprocess.run(step.argv, cwd=step.cwd).returncode)
+    def default_run(step):
+        Path(step.cwd).mkdir(parents=True, exist_ok=True)       # e.g. the backends folder before the first clone
+        return subprocess.run(step.argv, cwd=step.cwd).returncode
+    run = run_step or default_run
     if args.fix:
         match = next((r for r in results if r.id == args.fix), None)
         if match is None:

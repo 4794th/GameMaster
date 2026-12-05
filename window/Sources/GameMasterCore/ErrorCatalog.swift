@@ -17,6 +17,13 @@ public struct FriendlyError: Equatable {
     public var explanation: String
     public var actionLabel: String?
     public var action: ErrorAction
+
+    public init(title: String, explanation: String, actionLabel: String?, action: ErrorAction) {
+        self.title = title
+        self.explanation = explanation
+        self.actionLabel = actionLabel
+        self.action = action
+    }
 }
 
 /// Plain-language text for each stable error code the CLI can report (the list is in the README).

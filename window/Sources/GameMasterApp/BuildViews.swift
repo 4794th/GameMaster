@@ -1,0 +1,372 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import GameMasterCore
+
+struct BuildView: View {
+    @EnvironmentObject var app: AppModel
+
+    var body: some View { BuildFlow(model: app.build) }
+}
+
+struct BuildFlow: View {
+    @ObservedObject var model: BuildModel
+    @EnvironmentObject var app: AppModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if !app.setupComplete && !app.requirements.isEmpty && model.step != .running {
+                    HStack {
+                        Label("Setup isn't finished yet, so a build may stop early.", systemImage: "exclamationmark.triangle")
+                        Spacer()
+                        Button("Open setup") { app.section = .setup }
+                    }
+                    .padding(10).background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.15)))
+                }
+                switch model.step {
+                case .choose: ChooseStep(model: model)
+                case .options: OptionsStep(model: model)
+                case .review: ReviewStep(model: model)
+                case .running: RunningStep(model: model)
+                case .finished: FinishedStep(model: model)
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+// MARK: 1. choose the game
+
+struct ChooseStep: View {
+    @ObservedObject var model: BuildModel
+    @State private var targeted = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Build a game").font(.largeTitle.bold())
+            Text("Choose the game you want to turn into an app.").foregroundStyle(.secondary)
+            VStack(spacing: 12) {
+                Image(systemName: "square.and.arrow.down").font(.system(size: 36)).foregroundStyle(.secondary)
+                Text("Drop a game here").font(.headline)
+                HStack {
+                    Button("Choose a folder…") {
+                        if let url = Pick.folder("Choose the game's installer folder (it holds setup.exe and .bin files)") { model.choose(url) }
+                    }
+                    Button("Choose a file…") {
+                        if let url = Pick.file("Choose a Switch game file (.nsp, .xci or .nup)") { model.choose(url) }
+                    }
+                }
+                Text("Windows installer folder, Switch dump (.nsp, .xci) or Switch 2 file (.nup)").font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity).padding(30)
+            .background(RoundedRectangle(cornerRadius: 14).strokeBorder(style: StrokeStyle(lineWidth: 2, dash: [8]))
+                .foregroundStyle(targeted ? Color.accentColor : Color.secondary.opacity(0.5)))
+            .onDrop(of: [UTType.fileURL], isTargeted: $targeted) { providers in
+                guard let provider = providers.first else { return false }
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { DispatchQueue.main.async { model.choose(url) } }
+                }
+                return true
+            }
+            if !model.options.input.isEmpty { chosen }
+        }
+    }
+
+    @ViewBuilder private var chosen: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(model.options.input).font(.callout).textSelection(.enabled)
+                if model.detecting {
+                    HStack { ProgressView().controlSize(.small); Text("Looking at it…") }
+                } else if model.recognised {
+                    Label(model.kindDescription, systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else if model.kind != nil {
+                    Label("\(model.kindDescription). Choose a Windows installer folder (with setup.exe and .bin files), a Switch .nsp or .xci, or a Switch 2 .nup.",
+                          systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+        }
+        HStack {
+            Spacer()
+            Button("Continue") { model.step = .options }.keyboardShortcut(.defaultAction).disabled(!model.recognised)
+        }
+    }
+}
+
+// MARK: 2. options
+
+struct OptionsStep: View {
+    @ObservedObject var model: BuildModel
+    @EnvironmentObject var app: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Options").font(.largeTitle.bold())
+            GroupBox {
+                VStack(alignment: .leading, spacing: 12) {
+                    TextField("App name", text: $model.displayName).textFieldStyle(.roundedBorder)
+                    if model.allowedTargets.count > 1 {
+                        Picker("Make it for", selection: Binding(get: { model.options.target }, set: { model.selectTarget($0) })) {
+                            ForEach(model.allowedTargets, id: \.self) { Text($0 == .mac ? "Mac" : "iPhone / iPad").tag($0) }
+                        }.pickerStyle(.segmented)
+                    } else {
+                        Text("This game can be built for the Mac.").foregroundStyle(.secondary)
+                    }
+                    if model.needsKeys { keysRow }
+                    outputRow
+                }.padding(6)
+            }
+            if model.iosSelected { PhoneOptions(model: model) }
+            DisclosureGroup("Advanced") { advanced.padding(.top, 6) }
+            if let problem = model.problem { Label(problem, systemImage: "info.circle").foregroundStyle(.orange) }
+            HStack {
+                Button("Back") { model.reset() }
+                Spacer()
+                Button("Continue") { model.review() }.keyboardShortcut(.defaultAction).disabled(model.problem != nil)
+            }
+        }
+    }
+
+    private var keysRow: some View {
+        HStack {
+            Text("Switch keys (prod.keys)")
+            Spacer()
+            Text(model.options.keys.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "not chosen").foregroundStyle(.secondary)
+            Button("Choose…") { if let url = Pick.file("Choose your prod.keys file, dumped from your own Switch") { model.options.keys = url.path } }
+        }
+    }
+
+    private var outputRow: some View {
+        HStack {
+            Text("Save the app in")
+            Spacer()
+            Text(model.options.out.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Applications").foregroundStyle(.secondary)
+            Button("Choose…") { if let url = Pick.folder("Choose where the finished app is saved") { model.options.out = url.path } }
+            if model.options.out != nil { Button("Reset") { model.options.out = nil } }
+        }
+    }
+
+    @ViewBuilder private var advanced: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.engineChoiceAvailable {
+                Picker("Helper for Switch 2 on Mac", selection: $model.options.engine) {
+                    Text("MacNativeGames (default)").tag("default")
+                    Text("NX2Apple").tag("nx2apple")
+                }
+                if model.options.engine == "default" && !model.macNativeGamesReady {
+                    Text("MacNativeGames needs Python 3.15, which isn't set up. Use NX2Apple, or fix it in Setup.").font(.caption).foregroundStyle(.orange)
+                }
+            }
+            if model.iosSelected && !model.options.install {
+                Toggle("Keep the game files out of the IPA (smaller file)", isOn: $model.options.romfsSeparate)
+                Toggle("Split the shader library into many files", isOn: $model.options.shaderFiles)
+            }
+            if !model.engineChoiceAvailable && !(model.iosSelected && !model.options.install) {
+                Text("Nothing to adjust for this game.").foregroundStyle(.secondary)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct PhoneOptions: View {
+    @ObservedObject var model: BuildModel
+    @EnvironmentObject var app: AppModel
+
+    var body: some View {
+        GroupBox("iPhone") {
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle("Install directly on my iPhone (recommended)", isOn: $model.options.install)
+                if model.options.install { install } else {
+                    Text("This makes an IPA file. Installing an IPA with another tool can leave the game unable to start, because the memory permission it needs is lost. Installing directly avoids that.")
+                        .font(.callout).foregroundStyle(.orange)
+                }
+                iconRow
+                Text("The first time you open the game on the phone, it prepares its graphics. That takes about 20 minutes. Keep the app open and the phone charging.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }.padding(6)
+        }
+    }
+
+    @ViewBuilder private var install: some View {
+        HStack {
+            if model.teams.isEmpty {
+                Text(model.phoneChecked ? "No Apple team found. Add your Apple ID in Xcode (Setup shows how), build once, then press Refresh." : "Looking for your Apple team…")
+                    .foregroundStyle(.orange)
+            } else {
+                Picker("Apple team", selection: Binding(get: { model.options.team ?? "" }, set: { model.options.team = $0 })) {
+                    ForEach(model.teams) { Text($0.name.isEmpty ? $0.id : "\($0.name) (\($0.id))").tag($0.id) }
+                }
+            }
+        }
+        HStack {
+            if model.devices.isEmpty {
+                Text(model.phoneChecked ? "No iPhone found. Connect it with a cable, unlock it and tap Trust." : "Looking for your iPhone…").foregroundStyle(.orange)
+            } else {
+                Picker("iPhone", selection: Binding(get: { model.options.device ?? "" }, set: { model.options.device = $0 })) {
+                    ForEach(model.devices) { Text("\($0.name) (\($0.model))" + ($0.connected ? "" : " – not connected")).tag($0.udid) }
+                }
+            }
+            Button("Refresh") { model.loadPhone() }.disabled(model.loadingPhone)
+        }
+        Toggle("Also copy the game files to the phone", isOn: $model.options.pushRomfs)
+        Text("Needed the first time and when the game version changes. It copies tens of GB over the cable (about 15 minutes for 25 GB), so the phone needs that much free space.")
+            .font(.callout).foregroundStyle(.secondary)
+    }
+
+    private var iconRow: some View {
+        HStack {
+            Text("Home-screen icon")
+            Spacer()
+            Text(model.options.icon.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "the game's own, or blank").foregroundStyle(.secondary)
+            Button("Choose image…") { if let url = Pick.file("Choose a square JPEG or PNG for the icon") { model.options.icon = url.path } }
+            if model.options.icon != nil { Button("Clear") { model.options.icon = nil } }
+        }
+    }
+}
+
+// MARK: 3. review
+
+struct ReviewStep: View {
+    @ObservedObject var model: BuildModel
+    @EnvironmentObject var app: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Ready to build").font(.largeTitle.bold())
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    row("Game", URL(fileURLWithPath: model.options.input).lastPathComponent)
+                    row("App name", model.displayName)
+                    row("Output", model.iosSelected ? (model.options.install ? "Installed on your iPhone" : "An IPA file") : "A Mac app")
+                    row("Saved in", model.options.out.map { URL(fileURLWithPath: $0).path } ?? "Applications")
+                    if model.iosSelected && model.options.install {
+                        row("Game files", model.options.pushRomfs ? "Copied to the phone" : "Not copied (already there)")
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
+            }
+            GroupBox("Disk space") {
+                VStack(alignment: .leading, spacing: 6) {
+                    if let disk = model.disk { Text("\(formatBytes(disk.freeBytes)) free on this Mac.") }
+                    Text(model.estimate.text).foregroundStyle(.secondary)
+                    if !model.enoughSpace {
+                        Label("There may not be enough room. Free some space first.", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        Button("See what is using space") { app.section = .storage }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
+            }
+            Label("Big games can take an hour or more. Keep your Mac on power; GameMaster stops it from sleeping while it builds.", systemImage: "clock")
+                .foregroundStyle(.secondary)
+            HStack {
+                Button("Back") { model.backToOptions() }
+                Spacer()
+                Button("Start building") { model.start() }.keyboardShortcut(.defaultAction).controlSize(.large)
+            }
+        }
+    }
+
+    private func row(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .top) { Text(label).foregroundStyle(.secondary).frame(width: 110, alignment: .leading); Text(value) }
+    }
+}
+
+// MARK: 4. running
+
+struct RunningStep: View {
+    @ObservedObject var model: BuildModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Building \(model.displayName)").font(.largeTitle.bold())
+            if let stage = model.currentStage {
+                Text("Step \(stage.index) of \(stage.total): \(stage.name)").font(.headline)
+                if let percent = stage.percent { ProgressView(value: Double(percent), total: 100) } else { ProgressView() }
+            } else {
+                ProgressView("Working…")
+            }
+            if !model.finishedStages.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(model.finishedStages, id: \.self) { Label($0, systemImage: "checkmark.circle.fill").foregroundStyle(.green) }
+                }
+            }
+            Label("This can take a long time. You can leave this window; GameMaster keeps your Mac awake and will tell you when it is done.", systemImage: "clock")
+                .foregroundStyle(.secondary)
+            DisclosureGroup("Details") { LogView(lines: model.logLines) }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .destructive) { model.cancel() }
+            }
+        }
+    }
+}
+
+// MARK: 5. finished
+
+struct FinishedStep: View {
+    @ObservedObject var model: BuildModel
+    @EnvironmentObject var app: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            switch model.outcome {
+            case .success?: success
+            case .cancelled?:
+                Label("Build cancelled", systemImage: "stop.circle").font(.largeTitle.bold())
+                Text("Nothing was lost: if you build this game again, GameMaster picks up where it stopped.").foregroundStyle(.secondary)
+                buttons
+            case .failed(let error)?:
+                Text("The build stopped").font(.largeTitle.bold())
+                ErrorCard(error: error, logName: model.logName)
+                buttons
+            case nil:
+                EmptyView()
+            }
+        }
+    }
+
+    @ViewBuilder private var success: some View {
+        Label("All done", systemImage: "checkmark.seal.fill").font(.largeTitle.bold()).foregroundStyle(.green)
+        if model.installedOnPhone {
+            Text("\(model.displayName) is installed on your iPhone. Open it from the home screen. The first time you start the game, it prepares its graphics (about 20 minutes). Keep the app open and the phone charging.")
+        } else if let url = model.resultURL {
+            Text("\(url.lastPathComponent) is ready.")
+            Button("Show in Finder") { app.reveal(url) }
+        } else {
+            Text("The build finished.")
+        }
+        if let folder = model.workFolder { CleanupCard(model: model, folder: folder) }
+        if let message = model.cleanupMessage { Label(message, systemImage: "checkmark.circle").foregroundStyle(.secondary) }
+        HStack { Button("Build another game") { model.reset() }; Button("Open the log") { app.openLog(name: model.logName) } }
+    }
+
+    private var buttons: some View {
+        HStack {
+            Button("Back to options") { model.backToOptions() }
+            Button("Start over") { model.reset() }
+        }
+    }
+}
+
+/// After a build: keep the work files (a rebuild takes minutes) or clear them (frees the disk).
+struct CleanupCard: View {
+    @ObservedObject var model: BuildModel
+    var folder: WorkFolder
+
+    var body: some View {
+        GroupBox("Work files: \(formatBytes(folder.bytes))") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("GameMaster kept the extracted game and its shaders, so building this game again takes minutes instead of hours. You can free the space now.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Keep them") { model.workFolder = nil }
+                    Button("Clear the build output") { model.cleanUp(level: "cheap") }
+                    Button("Delete everything", role: .destructive) { model.cleanUp(level: "all") }
+                }
+                Text("“Clear the build output” removes only what the next build recreates in minutes. “Delete everything” frees the most space; the next build of this game starts from scratch.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(6)
+        }
+    }
+}

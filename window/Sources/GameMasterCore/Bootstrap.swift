@@ -5,6 +5,14 @@ public struct SetupCommand: Equatable {
     public var title: String
     public var executable: String
     public var arguments: [String]
+    public var environment: [String: String] = [:]     // added to the environment for this one command
+
+    public init(title: String, executable: String, arguments: [String], environment: [String: String] = [:]) {
+        self.title = title
+        self.executable = executable
+        self.arguments = arguments
+        self.environment = environment
+    }
 }
 
 /// First run: give the app its own Python and its own copy of the gamemaster package, so no Terminal and no
@@ -19,6 +27,16 @@ public enum Bootstrap {
     }
 
     public static let versionMarker = ".gamemaster-source-version"
+
+    /// A uv that is already on this Mac (Homebrew's, or one the app downloaded earlier). GAMEMASTER_IGNORE_SYSTEM_UV=1
+    /// skips Homebrew's, so the download path can be tested.
+    public static func existingUV(supportDir: URL,
+                                  environment: [String: String] = ProcessInfo.processInfo.environment,
+                                  fileManager: FileManager = .default) -> String? {
+        var candidates = [supportDir.appendingPathComponent("bin/uv").path]
+        if environment["GAMEMASTER_IGNORE_SYSTEM_UV"] != "1" { candidates = ["/opt/homebrew/bin/uv", "/usr/local/bin/uv"] + candidates }
+        return candidates.first { fileManager.isExecutableFile(atPath: $0) }
+    }
 
     /// `uvOnPath`: a uv that already exists (Homebrew's); the app downloads its own only when there is none.
     public static func plan(supportDir: URL, bundledSource: URL, uvOnPath: String?) -> [SetupCommand] {
@@ -41,12 +59,15 @@ public enum Bootstrap {
             uv = bin.appendingPathComponent("uv").path
         }
         let python = venv.appendingPathComponent("bin/python").path
+        // The app's Python lives in its own folder and adds nothing to ~/.local/bin or the user's PATH.
+        let own = ["UV_PYTHON_INSTALL_DIR": Runtime.pythonDirectory(supportDir: supportDir).path]
         commands += [
-            SetupCommand(title: "Installing Python \(pythonVersion)", executable: uv, arguments: ["python", "install", pythonVersion]),
+            SetupCommand(title: "Installing Python \(pythonVersion)", executable: uv,
+                         arguments: ["python", "install", "--no-bin", pythonVersion], environment: own),
             SetupCommand(title: "Creating GameMaster's environment", executable: uv,
-                         arguments: ["venv", "--python", pythonVersion, "--allow-existing", venv.path]),
+                         arguments: ["venv", "--python", pythonVersion, "--allow-existing", venv.path], environment: own),
             SetupCommand(title: "Installing GameMaster", executable: uv,
-                         arguments: ["pip", "install", "--python", python, "--reinstall", bundledSource.path]),
+                         arguments: ["pip", "install", "--python", python, "--reinstall", bundledSource.path], environment: own),
             SetupCommand(title: "Checking GameMaster", executable: python, arguments: ["-m", "gamemaster", "detect", "/", "--json"]),
         ]
         return commands

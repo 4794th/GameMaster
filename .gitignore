@@ -5,3 +5,5 @@ __pycache__/
 .superpowers/
 build/
 *.egg-info/
+window/.build/
+*.xcuserstate

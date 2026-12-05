@@ -5,7 +5,6 @@ import Foundation
 public final class ProcessRunner {
     private var process: Process?
     private let lock = NSLock()
-    private var splitter = LineSplitter()
     private var cancelled = false
 
     public init() {}
@@ -19,6 +18,10 @@ public final class ProcessRunner {
         lock.lock(); defer { lock.unlock() }
         return cancelled
     }
+
+    /// Output has to be fully read before the exit is reported, but a program that left a child holding the pipe
+    /// open must not block us forever: after the program exits we wait at most this long for the pipe to close.
+    static let pipeGrace: TimeInterval = 2
 
     /// `onLine` and `onExit` are called on background threads, one line at a time and in order; `onExit` comes last.
     public func start(executable: URL, arguments: [String], environment: [String: String],
@@ -35,32 +38,30 @@ public final class ProcessRunner {
         p.standardError = pipe
         p.standardInput = FileHandle.nullDevice
 
-        func deliver(_ lines: [String]) { lines.forEach(onLine) }
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        let state = RunState(onLine: onLine, onExit: onExit)
+        pipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
-            guard !data.isEmpty, let self else { return }
-            self.lock.lock()
-            let lines = self.splitter.feed(data)
-            self.lock.unlock()
-            deliver(lines)
+            if data.isEmpty {                       // end of output: every writer has closed the pipe
+                handle.readabilityHandler = nil
+                state.outputEnded()
+            } else {
+                state.feed(data)
+            }
         }
-        p.terminationHandler = { [weak self] proc in
-            guard let self else { return }
-            pipe.fileHandleForReading.readabilityHandler = nil
-            let rest = pipe.fileHandleForReading.readDataToEndOfFile()
-            self.lock.lock()
-            var lines = self.splitter.feed(rest)
-            lines += self.splitter.flush()
-            self.lock.unlock()
-            deliver(lines)
-            onExit(proc.terminationStatus)
+        p.terminationHandler = { proc in
+            state.exited(status: proc.terminationStatus)
+            DispatchQueue.global().asyncAfter(deadline: .now() + ProcessRunner.pipeGrace) {
+                pipe.fileHandleForReading.readabilityHandler = nil
+                state.forceFinish()
+            }
         }
         lock.lock()
-        splitter = LineSplitter()
         cancelled = false
         process = p
         lock.unlock()
         try p.run()
+        // Our own copy of the write end must be closed, or the pipe never reaches end-of-file.
+        try? pipe.fileHandleForWriting.close()
     }
 
     public func cancel() {
@@ -69,6 +70,51 @@ public final class ProcessRunner {
         let p = process
         lock.unlock()
         if let p, p.isRunning { p.interrupt() }
+    }
+}
+
+/// The three things that must all happen before the exit is reported, in a thread-safe box.
+private final class RunState {
+    private let lock = NSLock()
+    private var splitter = LineSplitter()
+    private var exitStatus: Int32?
+    private var ended = false
+    private var finished = false
+    private let onLine: (String) -> Void
+    private let onExit: (Int32) -> Void
+
+    init(onLine: @escaping (String) -> Void, onExit: @escaping (Int32) -> Void) {
+        self.onLine = onLine
+        self.onExit = onExit
+    }
+
+    func feed(_ data: Data) {
+        lock.lock()
+        let lines = finished ? [] : splitter.feed(data)
+        lock.unlock()
+        lines.forEach(onLine)
+    }
+
+    func outputEnded() {
+        lock.lock(); ended = true; lock.unlock()
+        finishIfReady(force: false)
+    }
+
+    func exited(status: Int32) {
+        lock.lock(); exitStatus = status; lock.unlock()
+        finishIfReady(force: false)
+    }
+
+    func forceFinish() { finishIfReady(force: true) }
+
+    private func finishIfReady(force: Bool) {
+        lock.lock()
+        guard !finished, let status = exitStatus, ended || force else { lock.unlock(); return }
+        finished = true
+        let rest = splitter.flush()
+        lock.unlock()
+        rest.forEach(onLine)
+        onExit(status)
     }
 }
 
