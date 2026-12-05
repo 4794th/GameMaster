@@ -169,7 +169,8 @@ def test_setup_json_lists_requirements_with_ids_and_fixability(tmp_path, capsys)
     assert {"homebrew", "xcode", "metal-toolchain", "homebrew-packages"} <= set(by_id)
     assert by_id["homebrew"]["ok"] is False and by_id["homebrew"]["fixable"] is True
     assert by_id["xcode"]["fixable"] is False and by_id["xcode"]["hint"]
-    assert set(by_id["homebrew"]) == {"event", "id", "name", "ok", "detail", "hint", "fixable"}
+    assert set(by_id["homebrew"]) == {"event", "id", "name", "ok", "detail", "hint", "fixable", "optional"}
+    assert by_id["python-3-15"]["optional"] is True and by_id["python-3-14"]["optional"] is False
 
 
 def test_setup_fix_runs_only_that_requirements_steps(tmp_path, capsys):
@@ -211,6 +212,44 @@ def test_setup_install_cannot_ask_questions_in_json_mode(tmp_path, capsys):
     code = main(["setup", "--install", "--json"], cfg=cfg, system=Missing())
     assert code == 2
     assert [e["code"] for e in events_of(capsys) if e["event"] == "error"] == ["interactive_in_json"]
+
+
+def test_devices_json(tmp_path, capsys):
+    def run(argv, input=None):
+        path = argv[argv.index("--json-output") + 1]
+        Path(path).write_text(json.dumps({"result": {"devices": [{
+            "hardwareProperties": {"udid": "U1", "marketingName": "iPhone", "platform": "iOS", "reality": "physical"},
+            "deviceProperties": {"name": "Phone", "osVersionNumber": "27"},
+            "connectionProperties": {"tunnelState": "connected", "pairingState": "paired"}}]}}))
+        return 0, ""
+    assert main(["devices", "--json"], cfg=make_cfg(tmp_path), run=run) == 0
+    got = events_of(capsys)
+    assert got[0] == {"event": "devices", "devices": [{"udid": "U1", "name": "Phone", "model": "iPhone", "os": "27",
+                                                        "connected": True, "paired": True}]}
+
+
+def test_teams_json(tmp_path, capsys):
+    def run(argv, input=None):
+        if argv[:2] == ["security", "find-identity"]:
+            return 0, '  1) ' + "A" * 40 + ' "Apple Development: Jo (ABCDE12345)"\n'
+        if argv[:2] == ["security", "find-certificate"]:
+            return 0, "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n"
+        return 0, "subject=OU=TEAM000001,O=Jo"
+    assert main(["teams", "--json"], cfg=make_cfg(tmp_path), run=run) == 0
+    assert events_of(capsys)[0] == {"event": "teams", "teams": [{"id": "TEAM000001", "name": "Jo"}]}
+
+
+def test_disk_json_reports_free_space_and_work_files(tmp_path, capsys):
+    cfg = make_cfg(tmp_path)
+    work = cleanup.work_dir_for(cfg.work_root, "G")
+    cleanup.prepare(work)
+    (work / "extract").mkdir()
+    (work / "extract/e").write_bytes(b"x" * 300)
+    assert main(["disk", "--json", "--out", str(tmp_path)], cfg=cfg) == 0
+    got = events_of(capsys)[0]
+    assert got["event"] == "disk" and got["path"] == str(tmp_path)
+    assert got["free_bytes"] > 0 and got["total_bytes"] >= got["free_bytes"]
+    assert got["work_root"] == str(cfg.work_root) and got["work_bytes"] >= 300
 
 
 def test_clean_json_lists_work_folders(tmp_path, capsys):

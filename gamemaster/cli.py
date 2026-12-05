@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import cleanup
+from . import cleanup, discovery
 from .backends.mng import MngBackend
 from .backends.nx2apple import InstallRequest, Nx2AppleBackend
 from .backends.porter import PorterBackend
@@ -203,7 +203,8 @@ def cmd_setup(args, cfg, *, system=None, run_step=None, confirm=None, **_):
         sink.text(f"[{'ok' if r.ok else 'missing'}] {r.name}: {r.detail}")
         if r.hint:
             sink.text(f"        {r.hint}")
-        sink.event("requirement", id=r.id, name=r.name, ok=r.ok, detail=r.detail, hint=r.hint, fixable=r.fixable)
+        sink.event("requirement", id=r.id, name=r.name, ok=r.ok, detail=r.detail, hint=r.hint, fixable=r.fixable,
+                   optional=r.optional)
     ask = confirm or (lambda q: args.yes or input(f"{q} [y/N] ").strip().lower() == "y")
     install_missing(results, run_step=run, confirm=ask, install=args.install)
     if args.install:
@@ -211,6 +212,40 @@ def cmd_setup(args, cfg, *, system=None, run_step=None, confirm=None, **_):
         sink.text("after install: " + ("all requirements met" if all(r.ok for r in results)
                                        else ", ".join(r.name for r in results if not r.ok) + " still missing"))
     return 0 if all(r.ok for r in results) else 1
+
+
+def cmd_devices(args, cfg, run=None, **_):
+    sink = Sink(args.json)
+    found = discovery.devices(run or discovery.default_run)
+    for d in found:
+        sink.text(f"{d['udid']}  {d['name']} ({d['model']}, iOS {d['os']})"
+                  f"{'' if d['connected'] else '  [not connected]'}{'' if d['paired'] else '  [not paired]'}")
+    if not found:
+        sink.text("no iPhone found: plug it in, unlock it and tap Trust")
+    sink.event("devices", devices=found)
+    return 0
+
+
+def cmd_teams(args, cfg, run=None, **_):
+    sink = Sink(args.json)
+    found = discovery.teams(run or discovery.default_run)
+    for t in found:
+        sink.text(f"{t['id']}  {t['name']}")
+    if not found:
+        sink.text("no Apple team found: add your Apple ID in Xcode > Settings > Accounts and build once")
+    sink.event("teams", teams=found)
+    return 0
+
+
+def cmd_disk(args, cfg, **_):
+    sink = Sink(args.json)
+    path = Path(args.out).expanduser() if args.out else cfg.default_out
+    info = discovery.disk(path)
+    work_bytes = sum(size for _, size in cleanup.listing(cfg.work_root))
+    sink.text(f"{info['free_bytes'] / 1e9:.0f} GB free of {info['total_bytes'] / 1e9:.0f} GB where {path} is; "
+              f"GameMaster work files: {work_bytes / 1e9:.1f} GB")
+    sink.event("disk", **info, work_root=str(cfg.work_root), work_bytes=work_bytes)
+    return 0
 
 
 def stale_staging_in(folder: Path) -> list[Path]:
@@ -268,6 +303,11 @@ def build_parser() -> argparse.ArgumentParser:
     json_flag(c)
     doc = sub.add_parser("doctor")
     json_flag(doc)
+    json_flag(sub.add_parser("devices", help="connected iPhones and iPads"))
+    json_flag(sub.add_parser("teams", help="Apple team ids you can sign with"))
+    k = sub.add_parser("disk", help="free disk space and GameMaster's work files")
+    k.add_argument("--out", help="the folder the app will be written to (default: the configured output folder)")
+    json_flag(k)
     s = sub.add_parser("setup", help="check (and with --install, install) what the backends need")
     s.add_argument("--install", action="store_true", help="run the fixes, asking before each one")
     s.add_argument("--yes", action="store_true", help="with --install: do not ask")
@@ -280,7 +320,7 @@ def main(argv: list[str] | None = None, *, cfg: Config | None = None, **prefligh
     args = build_parser().parse_args(argv)
     cfg = cfg or load_config()
     handler = {"detect": cmd_detect, "build": cmd_build, "doctor": cmd_doctor, "setup": cmd_setup,
-               "clean": cmd_clean}[args.cmd]
+               "clean": cmd_clean, "devices": cmd_devices, "teams": cmd_teams, "disk": cmd_disk}[args.cmd]
     sink = Sink(args.json)
     try:
         code = handler(args, cfg, **preflight_opts)

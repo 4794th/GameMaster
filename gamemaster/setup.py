@@ -13,7 +13,8 @@ from .backends.base import Step
 from .config import Config
 
 # NX2Apple's Brewfile (minus the .NET cask, only needed for its S2Arm engine) plus innoextract for repacks.
-BREW_PACKAGES = ("xcodegen", "zstd", "spirv-cross", "glslang", "innoextract")
+# libimobiledevice: afcclient/idevice_id for copying game files to a phone; uv: installs the Pythons below.
+BREW_PACKAGES = ("xcodegen", "zstd", "spirv-cross", "glslang", "innoextract", "libimobiledevice", "uv")
 NX2APPLE_PIP = ("lz4", "capstone>=5,<6", "fonttools", "zbic", "nsz")      # from NX2Apple's BUILDING.md
 HOMEBREW_INSTALLER = ('/bin/bash -c "$(curl -fsSL '
                       'https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"')
@@ -28,6 +29,7 @@ class Result:
     detail: str = ""
     steps: list[Step] = field(default_factory=list)     # what would fix it; empty = needs you
     hint: str = ""
+    optional: bool = False                              # only some builds need it; a front end can hide the path
 
     @property
     def id(self) -> str:
@@ -64,14 +66,35 @@ def _repo_results(cfg: Config, system) -> list[Result]:
         b = backends[key]
         name = f"{b['name']} repo"
         if not path.is_dir():
+            # A fresh clone is put on the commit GameMaster was tested against. An existing checkout is never moved.
             out.append(Result(name, False, f"not found at {path}",
-                              [Step(["git", "clone", b["url"], str(path)], path.parent)]))
+                              [Step(["git", "clone", b["url"], str(path)], path.parent),
+                               Step(["git", "-C", str(path), "checkout", "--quiet", b["tested"]], path.parent)]))
             continue
         rc, head = system.run(["git", "rev-parse", "HEAD"], cwd=path)
         detail = f"{path} at {head[:7]}" if rc == 0 else str(path)
         if rc == 0 and head != b["tested"]:
             detail += f" (GameMaster was tested against {b['tested'][:7]})"
         out.append(Result(name, True, detail))
+    return out
+
+
+def _python_results(system) -> list[Result]:
+    """Pythons come from uv: 3.14 runs GameMaster and NX2Apple, 3.15 only MacNativeGames (Switch 2 -> Mac)."""
+    out = []
+    for version, optional in (("3.14", False), ("3.15", True)):
+        name = f"Python {version}"
+        note = " (only needed for Switch 2 -> Mac through MacNativeGames)" if optional else ""
+        if not system.which("uv"):
+            out.append(Result(name, False, "needs uv first" + note, hint="uv is part of the Homebrew packages above",
+                              optional=optional))
+            continue
+        rc, path = system.run(["uv", "python", "find", version])
+        if rc == 0:
+            out.append(Result(name, True, path.strip() or "found", optional=optional))
+        else:
+            out.append(Result(name, False, "not installed" + note,
+                              [Step(["uv", "python", "install", version], Path.home())], optional=optional))
     return out
 
 
@@ -116,6 +139,7 @@ def collect(cfg: Config, system=None) -> list[Result]:
     else:
         results.append(Result("Homebrew packages", False, "needs Homebrew first"))
 
+    results += _python_results(system)
     results += _repo_results(cfg, system)
     results.append(_engine_result(cfg))
     return results

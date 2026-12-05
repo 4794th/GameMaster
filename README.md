@@ -174,7 +174,10 @@ time). The last line is always `{"event":"done","code":N}`, the exit code.
 | `plan` | `steps`: the `argv` and `cwd` of each step (`build --dry-run`) |
 | `detect` | `kind`, `targets` per engine |
 | `doctor` | `problems`: list of `{code, message}` |
-| `requirement` | `id`, `name`, `ok`, `detail`, `hint`, `fixable` (`setup`) |
+| `requirement` | `id`, `name`, `ok`, `detail`, `hint`, `fixable`, `optional` (`setup`; `setup --fix <id>` runs one fix) |
+| `devices` | `devices`: `udid`, `name`, `model`, `os`, `connected`, `paired` for each iPhone/iPad (`gamemaster devices`) |
+| `teams` | `teams`: `id`, `name` of the Apple teams your signing certificates belong to (`gamemaster teams`) |
+| `disk` | `path`, `free_bytes`, `total_bytes`, `work_root`, `work_bytes` (`gamemaster disk [--out DIR]`) |
 | `cleanup` | `choice`, `freed_bytes` (after a successful build) |
 | `work_folders` / `cleaned` | sizes of GameMaster's work folders / what `clean` freed |
 

@@ -1,0 +1,85 @@
+"""Read-only questions a front end asks the Mac: which iPhones are connected, which Apple teams can sign, how much
+disk is free. Nothing here changes anything."""
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Callable
+from pathlib import Path
+
+Runner = Callable[..., tuple[int, str]]
+
+_IDENTITY = re.compile(r'"((?:Apple Development|iPhone Developer): [^"]+)"')
+_PEM = re.compile(r"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", re.S)
+_TEAM_ID = re.compile(r"[A-Z0-9]{10}")
+
+
+def default_run(argv: list[str], input: str | None = None) -> tuple[int, str]:
+    try:
+        p = subprocess.run(argv, input=input, capture_output=True, text=True)
+    except OSError:
+        return 127, ""
+    return p.returncode, p.stdout
+
+
+def devices(run: Runner = default_run) -> list[dict]:
+    """Physical iPhones and iPads Xcode knows about. `connected` is false when the phone is off the cable."""
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "devices.json"
+        code, _ = run(["xcrun", "devicectl", "list", "devices", "--json-output", str(out)])
+        if code != 0 or not out.exists():
+            return []
+        try:
+            raw = json.loads(out.read_text())["result"]["devices"]
+        except (ValueError, KeyError):
+            return []
+    found = []
+    for dev in raw:
+        hw, props, conn = (dev.get(k, {}) for k in ("hardwareProperties", "deviceProperties", "connectionProperties"))
+        if hw.get("reality") != "physical" or hw.get("platform") != "iOS" or not hw.get("udid"):
+            continue
+        found.append({"udid": hw["udid"], "name": props.get("name", ""), "model": hw.get("marketingName", ""),
+                      "os": props.get("osVersionNumber", ""),
+                      "connected": conn.get("tunnelState") != "disconnected",
+                      "paired": conn.get("pairingState") == "paired"})
+    return found
+
+
+def _subject_fields(subject: str) -> dict[str, str]:
+    fields = {}
+    for part in re.split(r"(?<!\\),", subject.replace("subject=", "", 1).strip()):
+        key, sep, value = part.partition("=")
+        if sep:
+            fields[key.strip()] = value.replace("\\,", ",").strip()
+    return fields
+
+
+def teams(run: Runner = default_run) -> list[dict]:
+    """Apple team ids found in the Apple Development certificates in the keychain (the id is the certificate's OU)."""
+    code, text = run(["security", "find-identity", "-v", "-p", "codesigning"])
+    if code != 0:
+        return []
+    found: dict[str, str] = {}
+    for name in dict.fromkeys(_IDENTITY.findall(text)):
+        code, pem = run(["security", "find-certificate", "-a", "-p", "-c", name])
+        if code != 0:
+            continue
+        for block in _PEM.findall(pem):
+            rc, subject = run(["openssl", "x509", "-noout", "-subject", "-nameopt", "RFC2253"], input=block)
+            if rc != 0:
+                continue
+            fields = _subject_fields(subject)
+            team = fields.get("OU", "")
+            if _TEAM_ID.fullmatch(team) and team not in found:
+                found[team] = fields.get("O", "")
+    return [{"id": i, "name": n} for i, n in found.items()]
+
+
+def disk(path: Path) -> dict:
+    """Free and total bytes of the volume `path` is (or would be) on."""
+    probe = Path(path)
+    while not probe.exists() and probe != probe.parent:
+        probe = probe.parent
+    usage = shutil.disk_usage(probe)
+    return {"path": str(path), "free_bytes": usage.free, "total_bytes": usage.total}
