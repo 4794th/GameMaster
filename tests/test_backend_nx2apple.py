@@ -77,6 +77,14 @@ def test_ios_install_prepares_the_xcode_project_then_installs(tmp_path):
     assert "--push-romfs" in inst
 
 
+def test_ios_install_keeps_the_xcode_workspace_in_the_work_folder(tmp_path):
+    from gamemaster.backends.nx2apple import InstallRequest
+    steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None,
+                                                install=InstallRequest(team="T"), work_dir=Path("/w/G"))
+    prep = steps[0].argv
+    assert prep[prep.index("--xcode-workspace") + 1] == "/w/G/NxNative.xcworkspace"
+
+
 def test_ios_install_without_a_work_dir_is_an_error(tmp_path):
     from gamemaster.backends.nx2apple import InstallRequest
     with pytest.raises(GameMasterError, match="work"):

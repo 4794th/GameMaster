@@ -53,7 +53,9 @@ class Nx2AppleBackend:
                 work = work_dir
                 prepare =[python, "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args,
                            "--app-name", name, "--prepare-xcode", "--team-id", install.team,
-                           "--work-dir", str(work), *icon_args]
+                           "--work-dir", str(work), *icon_args,
+                           # NX2Apple's shared Xcode workspace would sit beside the input; keep it with the rest
+                           "--xcode-workspace", str(work / "NxNative.xcworkspace")]
                 finish = [sys.executable, "-m", "gamemaster.ios_install", "--work-dir", str(work),
                           "--team", install.team, "--nx2apple-repo", str(repo)]
                 if install.device:

@@ -150,6 +150,7 @@ After a successful build it asks what to do with the folder:
 
 - Answer ahead of time with `--cleanup keep|cheap|all`. With no terminal (the window, a script) the default is to
   keep: GameMaster never deletes without an answer. A failed build asks nothing and deletes nothing, so it can resume.
+- NX2Apple's shared Xcode workspace (`NxNative.xcworkspace`) lives in the same folder, not in your Downloads.
 - Later: `gamemaster clean` lists the folders and their sizes; `clean --name "My Game"` or `clean --all` removes them
   (`--level cheap` for the Xcode output only, `--dry-run` to see how much would be freed).
 - Only folders GameMaster created (they hold a `.gamemaster-work` marker, directly under the work root, not a
