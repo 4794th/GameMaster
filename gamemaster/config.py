@@ -1,0 +1,34 @@
+"""Where the three backend repos live, read from ~/.config/gamemaster.toml."""
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+
+CONFIG_PATH = Path.home() / ".config/gamemaster.toml"
+
+
+@dataclass
+class Config:
+    porter_repo: Path
+    nx2apple_repo: Path
+    mng_repo: Path
+    mng_python: str
+    default_out: Path
+
+
+def _path(value: str) -> Path:
+    return Path(value).expanduser()
+
+
+def load_config(path: Path | None = None) -> Config:
+    home = Path.home()
+    data = {}
+    f = path or CONFIG_PATH
+    if f.exists():
+        data = tomllib.loads(f.read_text())
+    return Config(
+        porter_repo=_path(data.get("porter_repo", str(home / "Git/mac-game-porter/mac-game-porter"))),
+        nx2apple_repo=_path(data.get("nx2apple_repo", str(home / "Git/NX2Apple"))),
+        mng_repo=_path(data.get("mng_repo", str(home / "Git/MacNativeGames"))),
+        mng_python=data.get("mng_python", "python3.15"),
+        default_out=_path(data.get("default_out", str(home / "Applications"))),
+    )
