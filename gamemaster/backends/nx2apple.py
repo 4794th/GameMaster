@@ -1,0 +1,31 @@
+"""Switch dump -> Mac app (nxb) or iPhone/iPad IPA (build_ipa_from_nsp.py), through NX2Apple.
+
+Commands follow NX2Apple's BUILDING.md. Installing the IPA on a paired device is not done here.
+"""
+from pathlib import Path
+
+from ..config import Config
+from ..errors import GameMasterError
+from ..targets import Target
+from .base import Step
+
+
+class Nx2AppleBackend:
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+
+    def plan(self, src: Path, target: Target, out: Path, name: str, keys: Path | None) -> list[Step]:
+        src = Path(src)
+        needs_keys = src.suffix.lower() != ".nup"          # Switch 2 dumps need no prod.keys
+        if needs_keys and keys is None:
+            raise GameMasterError("Switch 1 input needs your prod.keys: pass --keys <file>")
+        key_args = ["-k", str(keys)] if needs_keys else []
+        repo = self.cfg.nx2apple_repo
+        if target == Target.IOS:
+            return [Step(["python3", "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args], repo)]
+        app = Path(out) / f"{name}.app"
+        work = Path.home() / "Library/Caches/NX2Apple/nxkit" / name
+        argv = [self.cfg.nxb, "build", str(src), *key_args, "--platform", "mac",
+                "-o", str(app), "--work-dir", str(work), "--progress", "json"]
+        env = {"NXB_NXKIT_HOST": self.cfg.nxkit_host} if self.cfg.nxkit_host else {}
+        return [Step(argv, repo, env)]
