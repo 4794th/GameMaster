@@ -185,7 +185,7 @@ Error codes: `backend_missing`, `icloud_output`, `low_disk`, `no_metal`, `stale_
 `repack_to_ios`, `target_unavailable`, `missing_keys`, `ios_only_option`, `icon_missing`, `missing_team`,
 `needs_install`, `work_dir_unsupported`, `no_xcode_account`, `phone_not_found`, `several_phones`, `build_failed`,
 `install_failed`, `push_failed`, `romfs_missing`, `xcode_project`, `unknown_requirement`, `needs_user`,
-`unknown_work_folder`, `not_ours`, `bad_level`. Anything else is `error`.
+`unknown_work_folder`, `not_ours`, `bad_level`, `interactive_in_json`. Anything else is `error`.
 
 ### The window
 

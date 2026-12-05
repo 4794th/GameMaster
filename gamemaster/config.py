@@ -1,9 +1,16 @@
-"""Where the three backend repos live, read from ~/.config/gamemaster.toml."""
+"""Where the three backend repos live, read from ~/.config/gamemaster.toml (or the file GAMEMASTER_CONFIG names,
+which the GameMaster app sets so its own checkouts never mix with yours)."""
+import os
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
 CONFIG_PATH = Path.home() / ".config/gamemaster.toml"
+
+
+def config_path() -> Path:
+    override = os.environ.get("GAMEMASTER_CONFIG")
+    return Path(override).expanduser() if override else CONFIG_PATH
 
 
 @dataclass
@@ -25,7 +32,7 @@ def _path(value: str) -> Path:
 def load_config(path: Path | None = None) -> Config:
     home = Path.home()
     data = {}
-    f = path or CONFIG_PATH
+    f = path or config_path()
     if f.exists():
         data = tomllib.loads(f.read_text())
     return Config(
