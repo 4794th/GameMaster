@@ -1,0 +1,174 @@
+# GameMaster
+
+**One front door for turning your own games into Mac and iPhone/iPad apps.**
+
+Pick an input (a Windows game installer or a console dump), pick an output (Mac or iPhone/iPad), press start.
+GameMaster works out what the input is and hands it to the right existing tool. It does **not** reimplement
+any of them: it detects, routes, checks your machine, and keeps a log.
+
+| You have | Output | GameMaster calls |
+|---|---|---|
+| A Windows game installer made of FreeArc archives (a folder with `setup.exe` and `.bin` / `.arc` / `.0` files) | Mac | [mac-game-porter](https://github.com/KarmSakha/mac-game-porter) (Wine + Apple Game Porting Toolkit) |
+| Nintendo Switch dump (`.nsp`, `.xci`) + your `prod.keys` | Mac, iPhone/iPad | [NX2Apple](https://github.com/LNPANDY/NX2Apple) |
+| Nintendo Switch 2 dump (`.nup`) | Mac (default) | [MacNativeGames](https://github.com/ly05010419/MacNativeGames) |
+| Nintendo Switch 2 dump (`.nup`) with `--engine nx2apple` | Mac, iPhone/iPad | [NX2Apple](https://github.com/LNPANDY/NX2Apple) |
+
+A Windows game cannot be built for iPhone/iPad: iOS cannot run Wine or Game Porting Toolkit, and GameMaster
+refuses that combination up front instead of failing an hour in.
+
+> **Status: early, personal-project quality.** The routing, checks and command building are covered by
+> automated tests (`pytest`). End to end, one real build has been run through GameMaster: a Switch 2 `.nup`
+> to an iPhone IPA through NX2Apple. The other paths build their commands correctly but have not all been run
+> through GameMaster yet; see [What has been verified](#what-has-been-verified).
+
+## Legal
+
+**You must own the game.** Use GameMaster only with games you bought, and with keys and system files dumped
+from your own console. It is an independent, non-commercial tool; it is not affiliated with or endorsed by
+Nintendo, Apple, or the authors of the tools it calls. Game and platform names belong to their owners.
+
+GameMaster contains no game content, keys or firmware, and downloads none. The apps you build contain the game
+and are for your own use only; do not share them. Whether dumping games, keys and system files is legal depends
+on where you live: check and follow your local laws. Each backend has its own license and legal notice; read them.
+
+## Requirements
+
+An **Apple silicon Mac**, and:
+
+- **Python 3.14 or newer** to run GameMaster itself (standard library only, no pip dependencies).
+- **Homebrew**, and the packages `xcodegen zstd spirv-cross glslang innoextract`.
+- **The full Xcode app** (not just the Command Line Tools). NX2Apple's Switch builds want Xcode 27.2; see its README.
+- **The Metal Toolchain** (`xcodebuild -downloadComponent MetalToolchain`), needed to compile shaders.
+- The three backend repositories, cloned next to each other (default `~/Git/<name>`), and NX2Apple's engine
+  (`tools/engine.py sync`, about 80 MB) with its own Python virtual environment.
+- For iPhone/iPad: iOS/iPadOS 26 or later and a device paired with the Mac.
+- Plenty of disk space: at least 8 GB free for a Windows installer, 40 GB or more for Switch builds.
+
+You don't have to set this up by hand:
+
+```sh
+gamemaster setup              # report what is missing; changes nothing
+gamemaster setup --install    # fix what it can, asking before each step (add --yes to skip the questions)
+```
+
+`setup --install` clones missing backend repositories, installs Homebrew (via Homebrew's official installer,
+shown to you first) and the Brew packages, downloads the Metal Toolchain, and prepares NX2Apple's engine.
+**Xcode it cannot install**: it tells you where to get it.
+
+## Install
+
+```sh
+git clone https://github.com/<you>/GameMaster.git
+cd GameMaster
+python3.14 -m venv ~/venvs/gamemaster          # or: uv venv --python 3.14 ~/venvs/gamemaster
+~/venvs/gamemaster/bin/pip install -e .
+~/venvs/gamemaster/bin/gamemaster setup
+```
+
+Add `alias gamemaster=~/venvs/gamemaster/bin/gamemaster` to your shell profile to type less.
+Backend locations and a few options live in `~/.config/gamemaster.toml` (all optional):
+
+```toml
+porter_repo   = "~/Git/mac-game-porter/mac-game-porter"
+nx2apple_repo = "~/Git/NX2Apple"
+mng_repo      = "~/Git/MacNativeGames"
+mng_python    = "python3.15"          # the Python MacNativeGames' build_app.py is run with
+default_out   = "~/Applications"
+nxb           = "nxb"                 # NX2Apple's nxkit builder (for Mac builds via nxkit)
+nxkit_host    = ""                    # value for NXB_NXKIT_HOST, if you use nxb
+```
+
+## Use
+
+```sh
+gamemaster detect <input>                       # what is this? repack | switch1 | switch2 | unknown
+gamemaster build  <input> --target mac|ios [--name "Game"] [--out DIR] [--keys prod.keys] \
+                          [--engine mng|nx2apple] [--dry-run]
+gamemaster doctor                               # backends, Metal toolchain, leftover staging folders
+gamemaster setup  [--install] [--yes]           # see Requirements
+```
+
+Always try `--dry-run` first: it prints the exact command that would run and starts nothing.
+
+```sh
+# a Windows installer folder, to a Mac app
+gamemaster build ~/Downloads/some-game --target mac --name "Some Game"
+
+# a Switch 2 .nup, to an iPhone IPA
+gamemaster build ~/Downloads/game.nup --target ios --engine nx2apple --name "My Game" --out ~/Applications
+
+# a Switch 1 dump needs your keys
+gamemaster build ~/Downloads/game.nsp --target mac --keys ~/keys/prod.keys
+```
+
+Builds take hours (extraction, shader translation). They are resumable: rerun the same command. Everything
+the backend prints is also written to `~/Library/Logs/GameMaster/<name>.log`. Ctrl-C stops the build and its
+child processes cleanly.
+
+**iPhone/iPad builds produce an IPA only.** Installing it on the device is up to NX2Apple's launcher or Xcode.
+
+### The window
+
+`./window/build.sh` builds `build/GameMaster.app`, a small SwiftUI window over the same CLI: pick the input, pick
+the output (iPhone/iPad is disabled for Windows installers), press Start, watch the log. It has no logic of its own.
+
+## What GameMaster protects you from
+
+- **iCloud folders.** Output under `~/Desktop`, `~/Documents` or iCloud Drive is refused: iCloud attaches Finder
+  metadata to the app bundle, which breaks `codesign --verify --strict` at the very end of a long build. The default
+  output is `~/Applications`.
+- **Wrong combinations**, such as a Windows installer to iPhone/iPad, or a Switch 1 dump without `--keys`.
+- **Missing tools**, such as the Metal toolchain, found before the build instead of an hour into it.
+- **A busy shell.** NX2Apple's script runs its own steps with `python3` from `PATH`; GameMaster puts NX2Apple's
+  virtual environment first so another project's active venv doesn't leak in.
+- **Surprises.** GameMaster never deletes anything. Leftover `*.app.ready` staging folders from a failed build are
+  reported for you to remove.
+
+## What has been verified
+
+| Path | Command building | Run through GameMaster end to end |
+|---|---|---|
+| Switch 2 `.nup` -> iPhone IPA (NX2Apple) | tested | **yes**, one build |
+| Switch 2 `.nup` -> Mac app (MacNativeGames) | tested | not yet (built directly with `build_app.py`) |
+| Windows installer -> Mac app (mac-game-porter) | tested | not yet |
+| Switch 1 -> Mac / iPhone (NX2Apple) | tested | not yet |
+| Switch -> Mac through NX2Apple's `nxb` | tested | not yet; the `nxb` flags come from NX2Apple's docs and are unverified |
+
+Each backend is pinned to the commit it was tested against in
+[`gamemaster/backends.toml`](gamemaster/backends.toml). `gamemaster setup` warns if yours differs but never changes it.
+
+## Troubleshooting
+
+| Message | Cause and fix |
+|---|---|
+| `no Metal compiler` | `xcodebuild -downloadComponent MetalToolchain` |
+| `... is in an iCloud-synced folder` | Pass `--out` pointing outside Desktop/Documents, e.g. `~/Applications` |
+| `the current Python ... is missing modules` | Run `gamemaster setup --install` so NX2Apple's `.venv` exists |
+| `engine/scripts/build_ipa_from_nsp.py: No such file` | NX2Apple's engine isn't synced: `gamemaster setup --install` |
+| `input not recognised` | The folder must hold exactly one kind of input: a `setup.exe` plus FreeArc archives, or `.nsp`/`.xci`, or a `.nup` |
+| `... a leftover staging folder` | Delete the named `.app.ready` folder yourself and rerun |
+
+## Development
+
+```sh
+python3.14 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+.venv/bin/python -m pytest -q
+```
+
+The code is small on purpose: `detect.py` (what is it), `targets.py` (what may it become), `preflight.py` (will the
+machine cope), `backends/` (one class per tool, each only builds an argument list), `runner.py` (runs steps, logs,
+cleans up on Ctrl-C), `setup.py` (requirements), `cli.py`. Design notes and the implementation plan are in
+[`docs/superpowers`](docs/superpowers). Backends return argv lists, never shell strings, so paths with spaces are safe.
+
+Issues and pull requests that contain or ask for game files, keys or firmware will be deleted.
+
+## Credits and license
+
+GameMaster is [MIT licensed](LICENSE). All the work of actually converting games is done by the projects it calls,
+each MIT licensed and each with its own authors and notices:
+
+- [mac-game-porter](https://github.com/KarmSakha/mac-game-porter)
+- [NX2Apple](https://github.com/LNPANDY/NX2Apple), a fork of [nxnative](https://github.com/seedds/nxnative)
+- [MacNativeGames](https://github.com/ly05010419/MacNativeGames)
+
+Please star and support them; GameMaster is only the glue.

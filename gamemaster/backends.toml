@@ -1,0 +1,20 @@
+# The three tools GameMaster drives, and the commit each was tested against.
+# `gamemaster setup` clones missing ones and warns (never forces) when yours differs.
+
+[porter]
+name = "mac-game-porter"
+url = "https://github.com/KarmSakha/mac-game-porter.git"
+license = "MIT"
+tested = "c760daff902cbc3655b8a52ddefc528e711d3e8c"
+
+[nx2apple]
+name = "NX2Apple"
+url = "https://github.com/LNPANDY/NX2Apple.git"
+license = "MIT"
+tested = "90c048db0158c36d88e40995e71b9fe33675530e"
+
+[mng]
+name = "MacNativeGames"
+url = "https://github.com/ly05010419/MacNativeGames.git"
+license = "MIT"
+tested = "bb18838e1010858780fb5ba19cce581ac1609ea4"

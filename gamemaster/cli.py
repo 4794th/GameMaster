@@ -1,6 +1,7 @@
 """gamemaster detect | build | doctor"""
 import argparse
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from .detect import InputKind, detect
 from .errors import GameMasterError
 from .preflight import preflight
 from .runner import run_steps
+from .setup import collect, install_missing
 from .targets import Target, check_target
 
 LOG_DIR = Path.home() / "Library/Logs/GameMaster"
@@ -69,6 +71,22 @@ def cmd_doctor(args, cfg, **preflight_opts):
     return 1 if problems else 0
 
 
+def cmd_setup(args, cfg, *, system=None, run_step=None, confirm=None):
+    results = collect(cfg, system)
+    for r in results:
+        print(f"[{'ok' if r.ok else 'missing'}] {r.name}: {r.detail}")
+        if r.hint:
+            print(f"        {r.hint}")
+    ask = confirm or (lambda q: args.yes or input(f"{q} [y/N] ").strip().lower() == "y")
+    run = run_step or (lambda step: subprocess.run(step.argv, cwd=step.cwd).returncode)
+    install_missing(results, run_step=run, confirm=ask, install=args.install)
+    if args.install:
+        results = collect(cfg, system)
+        print("after install: " + ("all requirements met" if all(r.ok for r in results)
+                                    else ", ".join(r.name for r in results if not r.ok) + " still missing"))
+    return 0 if all(r.ok for r in results) else 1
+
+
 def stale_staging_in(folder: Path) -> list[Path]:
     return sorted(p for p in folder.iterdir() if p.is_dir() and p.name.endswith(".app.ready"))
 
@@ -87,13 +105,16 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--engine", choices=["default", "mng", "nx2apple"], default="default")
     b.add_argument("--dry-run", action="store_true")
     sub.add_parser("doctor")
+    s = sub.add_parser("setup", help="check (and with --install, install) what the backends need")
+    s.add_argument("--install", action="store_true", help="run the fixes, asking before each one")
+    s.add_argument("--yes", action="store_true", help="with --install: do not ask")
     return ap
 
 
 def main(argv: list[str] | None = None, *, cfg: Config | None = None, **preflight_opts) -> int:
     args = build_parser().parse_args(argv)
     cfg = cfg or load_config()
-    handler = {"detect": cmd_detect, "build": cmd_build, "doctor": cmd_doctor}[args.cmd]
+    handler = {"detect": cmd_detect, "build": cmd_build, "doctor": cmd_doctor, "setup": cmd_setup}[args.cmd]
     try:
         return handler(args, cfg, **preflight_opts)
     except GameMasterError as e:

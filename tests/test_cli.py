@@ -62,6 +62,34 @@ def test_build_icloud_out_refused(tmp_path, capsys):
     assert "iCloud" in capsys.readouterr().err
 
 
+class NoToolsSystem:
+    def which(self, name):
+        return None
+
+    def run(self, argv, cwd=None):
+        return 1, ""
+
+
+def test_setup_without_install_reports_and_runs_nothing(tmp_path, capsys):
+    ran = []
+    code = main(["setup"], cfg=make_cfg(tmp_path), system=NoToolsSystem(), run_step=ran.append)
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "[missing] Homebrew" in out and "[missing] Xcode" in out
+    assert "developer.apple.com" in out
+    assert ran == []
+
+
+def test_setup_install_yes_runs_the_fixes(tmp_path):
+    ran = []
+    cfg = Config(tmp_path / "no-porter", tmp_path / "no-nx2apple", tmp_path / "no-mng", "python3.15",
+                 tmp_path / "Applications")
+    main(["setup", "--install", "--yes"], cfg=cfg, system=NoToolsSystem(),
+         run_step=lambda step: ran.append(step.argv[0]))
+    assert "git" in ran                      # the missing repos get cloned
+    assert "/bin/bash" in ran                # Homebrew's installer, only because --install --yes was given
+
+
 def test_doctor_lists_stale_ready_folder(tmp_path, capsys):
     cfg = make_cfg(tmp_path)
     stale = cfg.default_out / ".Old Game.app.ready"
