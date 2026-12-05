@@ -231,8 +231,9 @@ See [The app](#the-app-no-terminal-needed). It drives everything above through `
 - **Missing tools**, such as the Metal toolchain, found before the build instead of an hour into it.
 - **A busy shell.** NX2Apple's script runs its own steps with `python3` from `PATH`; GameMaster puts NX2Apple's
   virtual environment first so another project's active venv doesn't leak in.
-- **Surprises.** GameMaster never deletes anything. Leftover `*.app.ready` staging folders from a failed build are
-  reported for you to remove.
+- **Surprises.** GameMaster never deletes your files. The only thing it removes is its own work folders, and only
+  when you ask (see [Disk space and cleanup](#disk-space-and-cleanup)). Leftover `*.app.ready` staging folders from a
+  failed build are reported for you to remove.
 
 ## What has been verified
 
@@ -240,6 +241,8 @@ See [The app](#the-app-no-terminal-needed). It drives everything above through `
 |---|---|---|
 | Switch 2 `.nup` -> iPhone IPA (NX2Apple) | tested | **yes**, one build |
 | Switch 2 `.nup` -> iPhone, signed by Xcode and installed (`--install`) | tested | **yes**: one run (prepare, Xcode signing with a free Apple ID, install, `--icon`) completed with no errors, the icon showed and the game launched on an iPhone (A20 Pro, free Apple ID) |
+| The app: first-run setup (own Python, checksum-verified `uv`, install of the bundled package) | tested (Swift and Python) | **yes**, on an empty account: it downloaded and verified `uv`, installed Python 3.14, built its environment, ran `gamemaster`, and `setup --fix` cloned a helper tool at its pinned commit |
+| The app: the screens (welcome, setup, wizard, progress, finish, storage) | the logic behind them is tested | **not yet**: nobody has used them, and I could not capture the window to look at it |
 | Switch 2 `.nup` -> Mac app (MacNativeGames) | tested | not yet (built directly with `build_app.py`) |
 | Windows installer -> Mac app (mac-game-porter) | tested | not yet |
 | Switch 1 -> Mac / iPhone (NX2Apple) | tested | not yet |
