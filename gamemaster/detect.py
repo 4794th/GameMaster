@@ -3,7 +3,8 @@ from enum import Enum
 from pathlib import Path
 
 ARC_FOOTER = b"ArC\x01"      # same rule as mac-game-porter's is_freearc
-SWITCH1_SUFFIXES = {".nsp", ".xci"}
+ARCHIVE_SUFFIXES = {".bin", ".arc", ".0"}
+SWITCH1_SUFFIXES ={".nsp", ".xci"}
 SWITCH2_SUFFIXES = {".nup"}
 
 
@@ -40,13 +41,20 @@ def _files(folder: Path):
         return
 
 
+def _is_repack_folder(folder: Path) -> bool:
+    """Same rule as mac-game-porter's is_repack: setup.exe plus a FreeArc archive, both at the top level."""
+    try:
+        return (folder / "setup.exe").exists() and any(
+            p.is_file() and p.suffix.lower() in ARCHIVE_SUFFIXES and _is_freearc(p) for p in folder.iterdir())
+    except OSError:
+        return False
+
+
 def _kinds_in(files) -> set:
     kinds = set()
     for f in files:
         suffix = f.suffix.lower()
-        if suffix == ".bin" and _is_freearc(f):
-            kinds.add(InputKind.REPACK)
-        elif suffix in SWITCH1_SUFFIXES:
+        if suffix in SWITCH1_SUFFIXES:
             kinds.add(InputKind.SWITCH1)
         elif suffix in SWITCH2_SUFFIXES:
             kinds.add(InputKind.SWITCH2)
@@ -59,6 +67,8 @@ def detect(path: Path) -> InputKind:
         kinds = _kinds_in([path])
     elif path.is_dir():
         kinds = _kinds_in(_files(path))
+        if _is_repack_folder(path):
+            kinds.add(InputKind.REPACK)
     else:
         return InputKind.UNKNOWN
     return next(iter(kinds)) if len(kinds) == 1 else InputKind.UNKNOWN

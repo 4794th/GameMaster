@@ -18,6 +18,7 @@ def make_repack(tmp_path):
     folder = tmp_path / "my repack"
     folder.mkdir()
     (folder / "data.bin").write_bytes(b"x" * 10 + b"ArC\x01")
+    (folder / "setup.exe").write_bytes(b"MZ")
     return folder
 
 

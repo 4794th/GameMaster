@@ -40,7 +40,7 @@ GameMaster is the single front door over them. It does not reimplement any of th
 
 ## Design
 - Python 3.14 package `gamemaster`, venv at `~/venvs/gamemaster` (outside the repo).
-- `detect(path) -> InputKind` (repack | switch1 | switch2 | unknown). Repack detection reuses mac-game-porter's rule (FreeArc footer `ArC\x01`, `arc.ini`); Switch kinds by extension/structure.
+- `detect(path) -> InputKind` (repack | switch1 | switch2 | unknown). Repack detection reuses mac-game-porter's `is_repack` rule (top-level `setup.exe` plus a `.bin`/`.arc`/`.0` file whose last 4 KB holds the FreeArc footer `ArC\x01`; `arc.ini` is inside `setup.exe`, not beside it); Switch kinds by extension/structure.
 - `Backend` interface: `available() -> problems`, `plan(input, target, out) -> list[Step]`, `run(plan)`. Backends: `PorterBackend`, `Nx2AppleBackend`, `MacNativeGamesBackend`, each a subprocess wrapper with configurable repo path (`~/.config/gamemaster.toml`).
 - Progress: stream and tee the backend's stdout to `~/Library/Logs/GameMaster/<game>.log`; surface the last `[porter]`/stage line as status.
 - Preflight: backend repo exists, Xcode Metal Toolchain present (Switch), free space (>= 8 GB repack, more for Switch), output not under iCloud, `prod.keys` path given for Switch 1.

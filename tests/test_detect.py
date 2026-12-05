@@ -1,10 +1,10 @@
 from gamemaster.detect import InputKind, detect
 
 
-def make_repack(folder):
+def make_repack(folder, archive="data-1.bin"):
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "data-1.bin").write_bytes(b"x" * 100 + b"ArC\x01")
-    (folder / "arc.ini").write_text("[External compressor:x]\n")
+    (folder / archive).write_bytes(b"x" * 100 + b"ArC\x01")
+    (folder / "setup.exe").write_bytes(b"MZ")
     return folder
 
 
@@ -12,8 +12,19 @@ def test_freearc_folder_is_repack(tmp_path):
     assert detect(make_repack(tmp_path / "game")) == InputKind.REPACK
 
 
+def test_repack_archive_suffixes_match_the_porter(tmp_path):
+    for i, suffix in enumerate((".arc", ".0", ".BIN")):
+        assert detect(make_repack(tmp_path / f"g{i}", f"data{suffix}")) == InputKind.REPACK
+
+
+def test_bin_without_setup_exe_is_not_a_repack(tmp_path):
+    (tmp_path / "a.bin").write_bytes(b"x" + b"ArC\x01")
+    assert detect(tmp_path) == InputKind.UNKNOWN
+
+
 def test_plain_bin_without_footer_is_not_repack(tmp_path):
     (tmp_path / "a.bin").write_bytes(b"nothing here")
+    (tmp_path / "setup.exe").write_bytes(b"MZ")
     assert detect(tmp_path) == InputKind.UNKNOWN
 
 
