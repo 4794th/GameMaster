@@ -58,7 +58,7 @@ shown to you first) and the Brew packages, downloads the Metal Toolchain, and pr
 ## Install
 
 ```sh
-git clone https://github.com/<you>/GameMaster.git
+git clone https://github.com/4794th/GameMaster.git
 cd GameMaster
 python3.14 -m venv ~/venvs/gamemaster          # or: uv venv --python 3.14 ~/venvs/gamemaster
 ~/venvs/gamemaster/bin/pip install -e .
