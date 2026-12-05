@@ -1,0 +1,71 @@
+from pathlib import Path
+
+from gamemaster.cli import main
+from gamemaster.config import Config
+
+GB = 1 << 30
+OK = dict(free_bytes=lambda p: 500 * GB, metal_check=lambda: True)
+
+
+def make_cfg(tmp_path):
+    for n in ("porter", "nx2apple", "mng"):
+        (tmp_path / n).mkdir(exist_ok=True)
+    return Config(tmp_path / "porter", tmp_path / "nx2apple", tmp_path / "mng", "python3.15",
+                  tmp_path / "Applications")
+
+
+def make_repack(tmp_path):
+    folder = tmp_path / "my repack"
+    folder.mkdir()
+    (folder / "data.bin").write_bytes(b"x" * 10 + b"ArC\x01")
+    return folder
+
+
+def test_detect_prints_kind(tmp_path, capsys):
+    assert main(["detect", str(make_repack(tmp_path))], cfg=make_cfg(tmp_path)) == 0
+    assert capsys.readouterr().out.strip() == "repack"
+
+
+def test_build_dry_run_prints_porter_argv(tmp_path, capsys):
+    cfg = make_cfg(tmp_path)
+    src = make_repack(tmp_path)
+    code = main(["build", str(src), "--target", "mac", "--name", "Test Game", "--dry-run"], cfg=cfg, **OK)
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "porter.sh install" in out
+    assert "'Test Game'" in out          # shell-quoted: spaces stay one argument
+    assert not (tmp_path / "Applications").exists()
+
+
+def test_build_repack_ios_exit_2(tmp_path, capsys):
+    code = main(["build", str(make_repack(tmp_path)), "--target", "ios", "--dry-run"],
+                cfg=make_cfg(tmp_path), **OK)
+    assert code == 2
+    assert "Wine" in capsys.readouterr().err
+
+
+def test_build_switch1_without_keys_exit_2(tmp_path, capsys):
+    nsp = tmp_path / "game.nsp"
+    nsp.write_bytes(b"")
+    code = main(["build", str(nsp), "--target", "mac", "--dry-run"], cfg=make_cfg(tmp_path), **OK)
+    assert code == 2
+    assert "--keys" in capsys.readouterr().err
+
+
+def test_build_icloud_out_refused(tmp_path, capsys):
+    home = tmp_path / "home"
+    code = main(["build", str(make_repack(tmp_path)), "--target", "mac",
+                 "--out", str(home / "Desktop"), "--dry-run"],
+                cfg=make_cfg(tmp_path), home=home, **OK)
+    assert code == 2
+    assert "iCloud" in capsys.readouterr().err
+
+
+def test_doctor_lists_stale_ready_folder(tmp_path, capsys):
+    cfg = make_cfg(tmp_path)
+    stale = cfg.default_out / ".Old Game.app.ready"
+    stale.mkdir(parents=True)
+    code = main(["doctor"], cfg=cfg, **OK)
+    assert code == 1
+    assert ".Old Game.app.ready" in capsys.readouterr().out
+    assert stale.exists()
