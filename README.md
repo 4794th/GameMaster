@@ -85,7 +85,9 @@ gamemaster detect <input>                       # what is this? repack | switch1
 gamemaster build  <input> --target mac|ios [--name "Game"] [--out DIR] [--keys prod.keys] \
                           [--engine mng|nx2apple] [--romfs separate] [--shader-files] \
                           [--icon FILE] [--fallback-icon FILE] \
-                          [--install --team ID [--device UDID] [--push-romfs] [--work-dir DIR]] [--dry-run]
+                          [--install --team ID [--device UDID] [--push-romfs]] \
+                          [--work-dir DIR] [--cleanup ask|keep|cheap|all] [--dry-run]
+gamemaster clean  [--name "Game" | --all] [--level cheap|all] [--dry-run]   # work files, see Disk space
 gamemaster doctor                               # backends, Metal toolchain, leftover staging folders
 gamemaster setup  [--install] [--yes]           # see Requirements
 ```
@@ -124,12 +126,38 @@ gamemaster build ~/Downloads/game.nup --target ios --engine nx2apple --name "My 
 - `--push-romfs` copies the game files (tens of GB, about 30 MB/s over USB) to the phone. They are not inside the
   app; do it on the first install and whenever the game version changes, not on every reinstall.
 - `--device <UDID>` picks the phone when more than one is connected; `--work-dir` reuses an existing
-  `<title ID>_build` folder instead of extracting again.
+  `<title ID>_build` folder instead of extracting again (see [Disk space](#disk-space-and-cleanup)).
 - A Switch 2 `.nup` often carries no icon, so the home-screen icon is blank. Give one with `--icon image.png`
   (a JPEG or PNG of any size; it wins over the game's own), or `--fallback-icon image.png` to use it only when the
   game has none. Both are for iPhone/iPad builds.
 - The first launch of the game builds its graphics pipelines on the phone ("preparing shaders"): about 20 minutes
   on an iPhone with an A20 Pro, once.
+
+### Disk space and cleanup
+
+An iPhone build through NX2Apple leaves tens of GB behind: the extracted game, the translated shaders and Xcode's
+build output (about 77 GB for one Switch 2 game). GameMaster keeps all of it in one work folder per game,
+`~/Library/Caches/GameMaster/work/<name>` (change it with `work_root` in `~/.config/gamemaster.toml`), instead of
+next to your input file.
+
+After a successful build it asks what to do with the folder:
+
+```
+  [k] keep everything: a rebuild takes minutes (default)
+  [c] clean the Xcode build output, keep the extracted game and shaders
+  [a] delete everything: the next build starts from scratch (extraction and shaders again)
+```
+
+- Answer ahead of time with `--cleanup keep|cheap|all`. With no terminal (the window, a script) the default is to
+  keep: GameMaster never deletes without an answer. A failed build asks nothing and deletes nothing, so it can resume.
+- Later: `gamemaster clean` lists the folders and their sizes; `clean --name "My Game"` or `clean --all` removes them
+  (`--level cheap` for the Xcode output only, `--dry-run` to see how much would be freed).
+- Only folders GameMaster created (they hold a `.gamemaster-work` marker, directly under the work root, not a
+  symlink) are ever removed. A folder you pass with `--work-dir`, your input files and your finished apps are never
+  touched.
+- Not covered: Xcode's own `~/Library/Developer/Xcode/iOS DeviceSupport` (a few GB, made when you connect a phone),
+  mac-game-porter's Wine runtime in `~/Library/Application Support/MacGamePorter`, and NX2Apple's
+  `~/Library/Application Support/nxnative/build-seeds` cache. GameMaster doesn't manage those.
 
 ### The window
 

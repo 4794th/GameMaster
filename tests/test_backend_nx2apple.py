@@ -59,8 +59,9 @@ def test_ios_shader_files_splits_the_shader_library(tmp_path):
 def test_ios_install_prepares_the_xcode_project_then_installs(tmp_path):
     from gamemaster.backends.nx2apple import InstallRequest
     c = cfg(tmp_path)
-    req = InstallRequest(team="TEAM123456", device="UDID-1", push_romfs=True, work_dir=Path("/w/g"))
-    steps = Nx2AppleBackend(c).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None, install=req)
+    req = InstallRequest(team="TEAM123456", device="UDID-1", push_romfs=True)
+    steps = Nx2AppleBackend(c).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None, install=req,
+                                    work_dir=Path("/w/g"))
     assert len(steps) == 2
     prep = steps[0].argv
     assert "--prepare-xcode" in prep
@@ -76,13 +77,29 @@ def test_ios_install_prepares_the_xcode_project_then_installs(tmp_path):
     assert "--push-romfs" in inst
 
 
-def test_ios_install_default_work_dir_is_a_cache_folder_named_after_the_game(tmp_path):
+def test_ios_install_without_a_work_dir_is_an_error(tmp_path):
     from gamemaster.backends.nx2apple import InstallRequest
-    steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "My Game", None,
-                                                install=InstallRequest(team="T"))
-    work = steps[0].argv[steps[0].argv.index("--work-dir") + 1]
-    assert work == str(Path.home() / "Library/Caches/GameMaster/nx2apple/My Game")
+    with pytest.raises(GameMasterError, match="work"):
+        Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None,
+                                            install=InstallRequest(team="T"))
+
+
+def test_ios_install_optional_flags_are_left_out_when_unset(tmp_path):
+    from gamemaster.backends.nx2apple import InstallRequest
+    steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None,
+                                                install=InstallRequest(team="T"), work_dir=Path("/w"))
     assert "--device" not in steps[1].argv and "--push-romfs" not in steps[1].argv
+
+
+def test_ios_ipa_route_uses_the_given_work_dir(tmp_path):
+    argv = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None,
+                                               work_dir=Path("/w/G"))[0].argv
+    assert argv[argv.index("--work-dir") + 1] == "/w/G"
+
+
+def test_ios_ipa_route_without_a_work_dir_leaves_nx2apples_default(tmp_path):
+    argv = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None)[0].argv
+    assert "--work-dir" not in argv
 
 
 def test_ios_icon_and_fallback_icon_are_passed_through(tmp_path):
@@ -96,7 +113,8 @@ def test_ios_icon_and_fallback_icon_are_passed_through(tmp_path):
 def test_ios_install_prepare_step_gets_the_icons_too(tmp_path):
     from gamemaster.backends.nx2apple import InstallRequest
     steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.IOS, Path("/o"), "G", None,
-                                                install=InstallRequest(team="T"), icon=Path("/i/a.png"))
+                                                install=InstallRequest(team="T"), icon=Path("/i/a.png"),
+                                                work_dir=Path("/w"))
     assert steps[0].argv[steps[0].argv.index("--icon") + 1] == "/i/a.png"
     assert "--icon" not in steps[1].argv
 

@@ -13,7 +13,7 @@ def make_cfg(tmp_path):
     for n in ("porter", "nx2apple", "mng"):
         (tmp_path / n).mkdir(exist_ok=True)
     return Config(tmp_path / "porter", tmp_path / "nx2apple", tmp_path / "mng", "python3.15",
-                  tmp_path / "Applications")
+                  tmp_path / "Applications", work_root=tmp_path / "work")
 
 
 def make_repack(tmp_path):

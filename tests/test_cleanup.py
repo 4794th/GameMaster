@@ -1,0 +1,111 @@
+import os
+
+import pytest
+
+from gamemaster import cleanup
+from gamemaster.errors import GameMasterError
+
+
+def fill(path, size=10):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x" * size)
+
+
+def made(root, name="Game", **files):
+    work = cleanup.work_dir_for(root, name)
+    cleanup.prepare(work)
+    for rel, size in files.items():
+        fill(work / rel.replace("__", "/"), size)
+    return work
+
+
+def test_work_dir_is_a_safe_slug_under_the_root(tmp_path):
+    assert cleanup.work_dir_for(tmp_path, "The Legend: Zelda/OoT") == tmp_path / "The-Legend-Zelda-OoT"
+    assert cleanup.work_dir_for(tmp_path, "///") == tmp_path / "game"
+
+
+def test_prepare_marks_the_folder_as_ours(tmp_path):
+    work = cleanup.work_dir_for(tmp_path, "G")
+    cleanup.prepare(work)
+    assert cleanup.is_ours(work, tmp_path)
+
+
+def test_a_folder_without_the_marker_is_not_ours(tmp_path):
+    (tmp_path / "theirs").mkdir()
+    assert not cleanup.is_ours(tmp_path / "theirs", tmp_path)
+
+
+def test_a_marked_folder_outside_the_root_is_not_ours(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    cleanup.prepare(elsewhere)
+    assert not cleanup.is_ours(elsewhere, root)
+
+
+def test_a_symlinked_work_folder_is_not_ours(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    real = tmp_path / "real"
+    cleanup.prepare(real)
+    link = root / "link"
+    link.symlink_to(real)
+    assert not cleanup.is_ours(link, root)
+
+
+def test_cheap_clean_removes_only_regenerable_output(tmp_path):
+    work = made(tmp_path)
+    fill(work / "xcode-derived-data/a", 100)
+    fill(work / "ipa/b", 20)
+    fill(work / "tmp/c", 5)
+    fill(work / "extract/v1/RomFS.img", 1000)
+    fill(work / "shader/s", 500)
+    freed = cleanup.clean(work, tmp_path, "cheap")
+    assert freed == 125
+    assert not (work / "xcode-derived-data").exists() and not (work / "ipa").exists()
+    assert (work / "extract/v1/RomFS.img").exists() and (work / "shader/s").exists()
+
+
+def test_all_clean_removes_the_whole_folder(tmp_path):
+    work = made(tmp_path)
+    fill(work / "extract/x", 1000)
+    assert cleanup.clean(work, tmp_path, "all") >= 1000
+    assert not work.exists()
+
+
+def test_clean_refuses_a_folder_that_is_not_ours(tmp_path):
+    theirs = tmp_path / "theirs"
+    fill(theirs / "important", 10)
+    with pytest.raises(GameMasterError, match="not created by GameMaster"):
+        cleanup.clean(theirs, tmp_path, "all")
+    assert (theirs / "important").exists()
+
+
+def test_dry_run_reports_but_deletes_nothing(tmp_path):
+    work = made(tmp_path)
+    fill(work / "xcode-derived-data/a", 100)
+    assert cleanup.clean(work, tmp_path, "cheap", dry_run=True) == 100
+    assert (work / "xcode-derived-data/a").exists()
+
+
+def test_unknown_level_is_an_error(tmp_path):
+    with pytest.raises(GameMasterError, match="level"):
+        cleanup.clean(made(tmp_path), tmp_path, "everything")
+
+
+def test_listing_shows_only_marked_folders_with_sizes(tmp_path):
+    a = made(tmp_path, "A")
+    fill(a / "extract/x", 300)
+    (tmp_path / "stranger").mkdir()
+    fill(tmp_path / "stranger/y", 999)
+    rows = cleanup.listing(tmp_path)
+    assert [(p.name, size >= 300) for p, size in rows] == [("A", True)]
+    assert cleanup.listing(tmp_path / "missing") == []
+
+
+def test_cheap_size_counts_only_the_cheap_folders(tmp_path):
+    work = made(tmp_path)
+    fill(work / "xcode-derived-data/a", 100)
+    fill(work / "extract/x", 5000)
+    assert cleanup.cheap_size(work) == 100
+    assert cleanup.folder_size(work) >= 5100

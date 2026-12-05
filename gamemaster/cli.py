@@ -5,6 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from . import cleanup
 from .backends.mng import MngBackend
 from .backends.nx2apple import InstallRequest, Nx2AppleBackend
 from .backends.porter import PorterBackend
@@ -32,7 +33,7 @@ def cmd_detect(args, cfg, **_):
     return 0
 
 
-def cmd_build(args, cfg, **preflight_opts):
+def cmd_build(args, cfg, choose=None, **preflight_opts):
     src = Path(args.input).expanduser()
     kind = detect(src)
     target = Target(args.target)
@@ -67,19 +68,83 @@ def cmd_build(args, cfg, **preflight_opts):
         print("error: --team, --device and --push-romfs need --install", file=sys.stderr)
         return 2
     if args.install:
-        extra["install"] = InstallRequest(team=args.team, device=args.device, push_romfs=args.push_romfs,
-                                          work_dir=Path(args.work_dir).expanduser() if args.work_dir else None)
+        extra["install"] = InstallRequest(team=args.team, device=args.device, push_romfs=args.push_romfs)
     if args.romfs != "bundle":
         extra["romfs"] = args.romfs
     if args.shader_files:
         extra["shader_files"] = True
-    steps = _backend(kind, args.engine, cfg).plan(src, target, out, name, keys, **extra)
+    backend = _backend(kind, args.engine, cfg)
+    work = None
+    if isinstance(backend, Nx2AppleBackend) and target == Target.IOS:
+        # NX2Apple keeps the extracted game, shaders and Xcode output (tens of GB) in a work folder; by default it
+        # would sit beside the input (Downloads). Keep it in one place we can list and clean.
+        work = Path(args.work_dir).expanduser() if args.work_dir else cleanup.work_dir_for(cfg.work_root, name)
+        extra["work_dir"] = work
+    elif args.work_dir:
+        print("error: --work-dir only applies to iPhone builds through NX2Apple", file=sys.stderr)
+        return 2
+    steps = backend.plan(src, target, out, name, keys, **extra)
     if args.dry_run:
         for s in steps:
             print(shlex.join(s.argv), f"(in {s.cwd})")
         return 0
     out.mkdir(parents=True, exist_ok=True)
-    return run_steps(steps, LOG_DIR / f"{name}.log", print)
+    if work is not None and not args.work_dir:
+        cleanup.prepare(work)
+    code = run_steps(steps, LOG_DIR / f"{name}.log", print)
+    if code == 0 and work is not None:
+        _offer_cleanup(work, cfg, args.cleanup, choose)
+    return code
+
+
+def _ask_cleanup(work: Path, total: int, cheap: int) -> str:
+    gb = lambda n: f"{n / 1e9:.1f} GB"   # noqa: E731
+    print(f"\nThe build left {gb(total)} of work files in {work}")
+    print(f"  [k] keep everything: a rebuild takes minutes (default)")
+    print(f"  [c] clean the Xcode build output ({gb(cheap)}), keep the extracted game and shaders")
+    print(f"  [a] delete everything: the next build starts from scratch (extraction and shaders again)")
+    try:
+        answer = input("Choice [K/c/a]: ").strip().lower()
+    except EOFError:
+        answer = ""
+    return {"c": "cheap", "a": "all"}.get(answer, "keep")
+
+
+def _offer_cleanup(work: Path, cfg: Config, mode: str, choose=None) -> None:
+    """After a successful build: keep the work folder or clean it. Only folders GameMaster made are touched."""
+    if not cleanup.is_ours(work, cfg.work_root):
+        return
+    if mode == "ask":
+        if choose is None and not sys.stdin.isatty():
+            mode = "keep"                       # nobody to ask: never delete without an answer
+        else:
+            mode = (choose or _ask_cleanup)(work, cleanup.folder_size(work), cleanup.cheap_size(work))
+    if mode in cleanup.LEVELS:
+        freed = cleanup.clean(work, cfg.work_root, mode)
+        print(f"cleaned: freed {freed / 1e9:.1f} GB")
+    else:
+        print(f"kept the work files in {work} (`gamemaster clean` removes them later)")
+
+
+def cmd_clean(args, cfg, **_):
+    root = cfg.work_root
+    if not args.name and not args.all:
+        rows = cleanup.listing(root)
+        for path, size in rows:
+            print(f"{size / 1e9:8.2f} GB  {path}")
+        print(f"{sum(s for _, s in rows) / 1e9:8.2f} GB  total, {len(rows)} work folder(s) in {root}" if rows
+              else f"no GameMaster work folders in {root}")
+        return 0
+    if args.all:
+        targets = [p for p, _ in cleanup.listing(root)]
+    else:
+        path = cleanup.work_dir_for(root, args.name)
+        if not cleanup.is_ours(path, root):
+            raise GameMasterError(f"no GameMaster work folder for {args.name!r} in {root}")
+        targets = [path]
+    freed = sum(cleanup.clean(p, root, args.level, dry_run=args.dry_run) for p in targets)
+    print(f"{'would free' if args.dry_run else 'freed'} {freed / 1e9:.1f} GB in {len(targets)} folder(s)")
+    return 0
 
 
 def cmd_doctor(args, cfg, **preflight_opts):
@@ -147,9 +212,19 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--device", help="with --install: the phone's UDID (default: the one connected)")
     b.add_argument("--push-romfs", action="store_true",
                    help="with --install: also copy the game files to the phone (needed once per game version)")
-    b.add_argument("--work-dir", help="with --install: build folder (default ~/Library/Caches/GameMaster/...); "
-                                      "pass an existing <title ID>_build to reuse its extracted files")
+    b.add_argument("--work-dir", help="ios via NX2Apple: the build folder (default: one folder per game under "
+                                      "~/Library/Caches/GameMaster/work); pass an existing <title ID>_build to "
+                                      "reuse its extracted files. A folder you name is never cleaned")
+    b.add_argument("--cleanup", choices=["ask", "keep", "cheap", "all"], default="ask",
+                   help="after a successful build: ask (default; keeps when there is no terminal), keep the work "
+                        "files, cheap = remove the Xcode build output only, all = remove everything")
     b.add_argument("--dry-run", action="store_true")
+    c = sub.add_parser("clean", help="list, or remove, the work folders GameMaster made (never anything else)")
+    c.add_argument("--name", help="the game's name, as given to build --name")
+    c.add_argument("--all", action="store_true", help="every GameMaster work folder")
+    c.add_argument("--level", choices=["cheap", "all"], default="all",
+                   help="cheap = Xcode build output only; all = the whole folder (default)")
+    c.add_argument("--dry-run", action="store_true", help="only say how much would be freed")
     sub.add_parser("doctor")
     s = sub.add_parser("setup", help="check (and with --install, install) what the backends need")
     s.add_argument("--install", action="store_true", help="run the fixes, asking before each one")
@@ -160,7 +235,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None, *, cfg: Config | None = None, **preflight_opts) -> int:
     args = build_parser().parse_args(argv)
     cfg = cfg or load_config()
-    handler = {"detect": cmd_detect, "build": cmd_build, "doctor": cmd_doctor, "setup": cmd_setup}[args.cmd]
+    handler = {"detect": cmd_detect, "build": cmd_build, "doctor": cmd_doctor, "setup": cmd_setup,
+               "clean": cmd_clean}[args.cmd]
     try:
         return handler(args, cfg, **preflight_opts)
     except GameMasterError as e:

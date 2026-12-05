@@ -15,6 +15,7 @@ class Config:
     default_out: Path
     nxb: str = "nxb"             # NX2Apple's nxkit builder (bundled in the launcher app, not in the repo)
     nxkit_host: str = ""         # path for NXB_NXKIT_HOST; empty = not set
+    work_root: Path = Path.home() / "Library/Caches/GameMaster/work"   # one work folder per game, see cleanup.py
 
 
 def _path(value: str) -> Path:
@@ -35,4 +36,5 @@ def load_config(path: Path | None = None) -> Config:
         default_out=_path(data.get("default_out", str(home / "Applications"))),
         nxb=data.get("nxb", "nxb"),
         nxkit_host=data.get("nxkit_host", ""),
+        work_root=_path(data.get("work_root", str(home / "Library/Caches/GameMaster/work"))),
     )
