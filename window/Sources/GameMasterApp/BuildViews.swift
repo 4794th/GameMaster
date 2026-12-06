@@ -156,7 +156,16 @@ struct UnpackStep: View {
         VStack(alignment: .leading, spacing: 16) {
             Text((model.reusing ? "Reusing the unpack of " : "Unpacking ") + model.displayName).font(.largeTitle.bold())
             if model.unpacking {
-                ProgressView(model.reusing ? "Linking the earlier unpack…" : "Unpacking… this can take a long time")
+                if let percent = model.unpackStage?.percent, !model.reusing {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Unpacking… about \(percent)%").font(.headline)
+                        ProgressView(value: Double(percent), total: 100)
+                        Text("The percentage is an estimate from how much has been written so far.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                } else {
+                    ProgressView(model.reusing ? "Linking the earlier unpack…" : "Starting the unpack…")
+                }
                 Label("You can leave this window. GameMaster keeps your Mac awake and tells you when it is done.", systemImage: "clock")
                     .foregroundStyle(.secondary)
                 DisclosureGroup("Details") { LogView(lines: model.unpackLog) }

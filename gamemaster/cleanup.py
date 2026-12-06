@@ -6,6 +6,7 @@ Keeping it makes a rebuild take minutes; deleting it frees the disk. Two levels:
   all    the whole folder: the next build starts from scratch (extraction and shader translation again)
 Nothing is deleted unless the folder carries our marker, is directly under the work root and is not a symlink.
 """
+import os
 import re
 import shutil
 from pathlib import Path
@@ -25,6 +26,26 @@ def friendly_name(name: str) -> str:
     """A repack folder's name without its trailing "[... Repack]" tag, for use as the app's name."""
     cleaned = re.sub(r"\s*\[[^\]]*repack[^\]]*\]\s*$", "", name, flags=re.I).strip()
     return cleaned or name
+
+
+def porter_home(environment: dict | None = None) -> Path:
+    """mac-game-porter's own data folder (PORTER_HOME moves it)."""
+    env = os.environ if environment is None else environment
+    return Path(env.get("PORTER_HOME") or Path.home() / "Library/Application Support/MacGamePorter")
+
+
+def porter_slug(name: str) -> str:
+    """The porter's rule for naming its work folder (porter/paths.py `slug`)."""
+    return "".join(c if c.isalnum() else "-" for c in name).strip("-").lower() or "game"
+
+
+def forget_porter_state(work: Path) -> None:
+    """Remove the porter's notes about this game's unpack.
+
+    The porter keeps "already extracted" notes in its OWN work folder (named after the unpack folder), not in ours.
+    If our files are deleted but those notes stay, the next unpack skips every archive, then fails verification with
+    thousands of missing files. So the notes go whenever the files do, and before any fresh unpack."""
+    shutil.rmtree(porter_home() / "work" / porter_slug(unpacked_dir(work).name), ignore_errors=True)
 
 
 def unpacked_dir(work: Path) -> Path:
@@ -88,6 +109,7 @@ def clean(work: Path, root: Path, level: str, dry_run: bool = False) -> int:
     if level == "all":
         freed = folder_size(work)
         if not dry_run:
+            forget_porter_state(work)
             shutil.rmtree(work)
         return freed
     freed = 0

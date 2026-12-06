@@ -61,6 +61,20 @@ def test_plain_sink_prints_text_and_errors_to_stderr(capsys):
     assert capsys.readouterr().out == ""
 
 
+def test_many_threads_never_break_a_line(capsys):
+    import threading
+    sink = events.Sink(True)
+
+    def spam(n):
+        for i in range(200):
+            sink.event("tick", who=n, i=i)
+            sink.line(f"line {n} {i}")
+    threads = [threading.Thread(target=spam, args=(n,)) for n in range(4)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(lines(capsys)) == 4 * 200 * 2           # every line is whole JSON: none interleaved mid-line
+
+
 def test_plain_sink_hides_the_error_marker(capsys):
     events.Sink(False).line("gamemaster-error: no_xcode_account: add your Apple ID")
     assert capsys.readouterr().out == ""

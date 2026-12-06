@@ -55,6 +55,48 @@ def fake_unpack(files, code=0):
 SWITCH_REPACK = {"MP4B.nsp": b"nsp", "citron.exe": b"MZ", "Qt6Core.dll": b"dll", "data/readme.txt": b"hi"}
 
 
+def test_a_fresh_unpack_starts_from_a_clean_porter_state(tmp_path, capsys, monkeypatch):
+    # Without this the porter says "already extracted" about archives whose files are gone, and verification fails.
+    cfg = make_cfg(tmp_path)
+    monkeypatch.setenv("PORTER_HOME", str(tmp_path / "porter-home"))
+    state = tmp_path / "porter-home/work" / cleanup.porter_slug("G")
+    state.mkdir(parents=True)
+    (state / "extracted.json").write_text("stale")
+    seen = []
+    inner = fake_unpack(SWITCH_REPACK)
+
+    def run(steps, log, on_line):
+        seen.append(state.exists())
+        return inner(steps, log, on_line)
+    monkeypatch.setattr("gamemaster.cli.run_steps", run)
+    assert main(["extract", str(make_repack(tmp_path)), "--name", "G", "--json"], cfg=cfg, **OK) == 0
+    assert seen == [False]
+
+
+def test_progress_is_reported_while_unpacking(tmp_path, capsys, monkeypatch):
+    cfg = make_cfg(tmp_path)
+    monkeypatch.setattr("gamemaster.cli.PROGRESS_SECONDS", 0.02)
+    import time
+
+    def run(steps, log, on_line):
+        dest = Path(steps[0].argv[3])
+        dest.mkdir(parents=True, exist_ok=True)
+        for i in range(4):
+            (dest / f"part{i}.bin").write_bytes(b"x" * 10)
+            time.sleep(0.15)
+        (dest / "MP4B.nsp").write_bytes(b"nsp")
+        return 0
+    monkeypatch.setattr("gamemaster.cli.run_steps", run)
+    assert main(["extract", str(make_repack(tmp_path)), "--name", "G", "--json"], cfg=cfg, **OK) == 0
+    got = events_of(capsys)
+    stages = [e for e in got if e["event"] == "stage"]
+    percents = [e["percent"] for e in stages if not e["done"]]
+    assert len(percents) >= 2 and percents == sorted(percents) and all(0 <= p <= 99 for p in percents)
+    assert all(e["name"] == "Unpacking" for e in stages)
+    assert stages[-1]["done"] is True and stages[-1]["percent"] == 100
+    assert got[-1] == {"event": "done", "code": 0}
+
+
 def test_each_game_unpacks_into_a_folder_with_its_own_name(tmp_path, capsys):
     # The porter names its temporary work folder after this folder's NAME, so two games must never share it:
     # one game's finished archives would be mistaken for the other's ("already extracted").

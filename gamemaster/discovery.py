@@ -82,9 +82,7 @@ def teams(run: Runner = default_run) -> list[dict]:
 
 def porter_games_dir(environment: dict | None = None) -> Path:
     """Where mac-game-porter keeps the games it unpacked (PORTER_HOME moves it)."""
-    env = os.environ if environment is None else environment
-    home = env.get("PORTER_HOME") or str(Path.home() / "Library/Application Support/MacGamePorter")
-    return Path(home) / "games"
+    return cleanup.porter_home(environment) / "games"
 
 
 def earlier_unpacks(games: Path | None = None) -> list[dict]:

@@ -208,7 +208,7 @@ time). The last line is always `{"event":"done","code":N}`, the exit code.
 | Event | Fields |
 |---|---|
 | `line` | `text`: one line of a backend's output |
-| `stage` | `index`, `total`, `name`, `percent` (or `null`), `done`: parsed from NX2Apple's `[k/n] stage` lines |
+| `stage` | `index`, `total`, `name`, `percent` (or `null`), `done`: parsed from NX2Apple's `[k/n] stage` lines; `extract` sends `Unpacking` with an estimate of how much of the game is on disk |
 | `error` | `code`, `message`: a problem the user can fix (see below) |
 | `plan` | `steps`: the `argv` and `cwd` of each step (`build --dry-run`) |
 | `detect` | `kind`, `targets` per engine |

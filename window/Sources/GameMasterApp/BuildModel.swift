@@ -35,6 +35,7 @@ final class BuildModel: ObservableObject {
     @Published var unpacked: Unpacked?
     @Published var earlier: [EarlierUnpack] = []
     @Published var reusing = false
+    @Published var unpackStage: Stage?          // how far the unpack has got (an estimate from the size on disk)
     private var unpackCLI: CLIRunner?
     private var unpackActivity: NSObjectProtocol?
 
@@ -117,6 +118,7 @@ final class BuildModel: ObservableObject {
         guard let runtime = app.runtime, !unpacking else { return }
         let source = options.input
         reusing = reuse != nil
+        unpackStage = nil
         unpackError = nil
         unpackLog = []
         unpacked = nil
@@ -142,6 +144,7 @@ final class BuildModel: ObservableObject {
         case .line(let text):
             unpackLog.append(text)
             if unpackLog.count > 3000 { unpackLog.removeFirst(500) }
+        case .stage(let s): unpackStage = s
         case .error(let code, let message): unpackError = ErrorCatalog.describe(code: code, message: message)
         case .unpacked(let u): unpacked = u
         default: break
@@ -375,6 +378,7 @@ final class BuildModel: ObservableObject {
         unpackLog = []
         unpacking = false
         reusing = false
+        unpackStage = nil
         earlier = []
     }
 

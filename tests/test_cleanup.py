@@ -103,6 +103,38 @@ def test_listing_shows_only_marked_folders_with_sizes(tmp_path):
     assert cleanup.listing(tmp_path / "missing") == []
 
 
+def porter_state(tmp_path, monkeypatch, name="G"):
+    """The porter's own work folder for a game: its 'already extracted' notes live there, outside our work folder."""
+    monkeypatch.setenv("PORTER_HOME", str(tmp_path / "porter-home"))
+    state = tmp_path / "porter-home/work" / cleanup.porter_slug(name)
+    state.mkdir(parents=True)
+    (state / "extracted.json").write_text("{}")
+    return state
+
+
+def test_the_porters_slug_matches_the_porters_rule():
+    assert cleanup.porter_slug("Prince-of-Persia---The-Lost-Crown") == "prince-of-persia---the-lost-crown"
+    assert cleanup.porter_slug("Some Game!") == "some-game"
+    assert cleanup.porter_slug("---") == "game"
+
+
+def test_deleting_everything_also_forgets_the_porters_notes_for_that_game(tmp_path, monkeypatch):
+    work = made(tmp_path, "Some Game")
+    state = porter_state(tmp_path, monkeypatch, work.name)
+    other = porter_state(tmp_path, monkeypatch, "another-game")
+    cleanup.clean(work, tmp_path, "all")
+    assert not state.exists()                       # otherwise the next unpack skips everything and finds nothing
+    assert other.exists()                           # another game's notes are never touched
+
+
+def test_a_dry_run_and_a_cheap_clean_leave_the_porters_notes(tmp_path, monkeypatch):
+    work = made(tmp_path, "Some Game")
+    state = porter_state(tmp_path, monkeypatch, work.name)
+    cleanup.clean(work, tmp_path, "all", dry_run=True)
+    cleanup.clean(work, tmp_path, "cheap")
+    assert state.exists()
+
+
 def test_friendly_name_drops_a_trailing_repack_tag_only():
     assert cleanup.friendly_name("Metroid Prime 4 - Beyond [FitGirl Repack]") == "Metroid Prime 4 - Beyond"
     assert cleanup.friendly_name("Some Game [DODI Repack]") == "Some Game"

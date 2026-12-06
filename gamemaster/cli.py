@@ -6,6 +6,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from . import cleanup, discovery, keys as keyfinder
@@ -26,6 +27,8 @@ LOG_DIR = Path.home() / "Library/Logs/GameMaster"
 
 EMULATORS = {"citron", "yuzu", "suyu", "sudachi", "torzu", "eden", "ryujinx", "ryubing", "skyline", "cemu"}
 UNPACKED_MARKER = ".gamemaster-unpacked"
+PROGRESS_SECONDS = 2.0          # how often an unpack reports how far it has got
+UNPACK_GROWTH = 1.8             # an unpacked game is about 1.4 to 1.8 times its repack's size (measured: 1.41, 1.78)
 
 
 def _backend(kind: InputKind, engine: str, cfg: Config):
@@ -128,6 +131,20 @@ def _repack_bytes(folder: Path) -> int:
     return sum(p.stat().st_size for p in folder.iterdir() if p.is_file())
 
 
+def _watch_unpack(dest: Path, expected: int, sink: Sink, stop: threading.Event) -> None:
+    """While the porter unpacks, report how much of the expected size is on disk (an estimate, never 100 until done)."""
+    last = -1
+    while not stop.wait(PROGRESS_SECONDS):
+        try:
+            size = cleanup.folder_size(dest)
+        except OSError:
+            continue
+        percent = min(99, int(100 * size / max(expected, 1)))
+        if percent != last:
+            last = percent
+            sink.event("stage", index=1, total=1, name="Unpacking", percent=percent, done=False)
+
+
 def _link_tree(source: Path, dest: Path) -> None:
     """Mirror `source` into `dest` with hard links: the same files under a second name, no extra disk. A copy of tens
     of GB is never made silently; a folder on another disk is refused instead."""
@@ -219,13 +236,23 @@ def cmd_extract(args, cfg, **preflight_opts):
     else:
         if dest.exists():
             shutil.rmtree(dest)             # a half-finished earlier attempt, inside our own marked work folder
+        cleanup.forget_porter_state(work)   # its notes would say "already extracted" about files that are gone
         dest.mkdir(parents=True)
-        code = run_steps(steps, LOG_DIR / f"{name}.log", sink.line)
+        stop = threading.Event()
+        watcher = threading.Thread(target=_watch_unpack, daemon=True,
+                                   args=(dest, int(_repack_bytes(src) * UNPACK_GROWTH), sink, stop))
+        watcher.start()
+        try:
+            code = run_steps(steps, LOG_DIR / f"{name}.log", sink.line)
+        finally:
+            stop.set()
+            watcher.join(timeout=5)
         if code != 0:
             if sink.errors == 0:
                 sink.error("unpack_failed", f"the unpack stopped (exit code {code}); the log has the details: "
                            f"{LOG_DIR / (name + '.log')}")
             return code
+        sink.event("stage", index=1, total=1, name="Unpacking", percent=100, done=True)
         marker.write_text("unpacked by GameMaster\n")
     kind = detect(dest)
     if kind in (InputKind.UNKNOWN, InputKind.REPACK):
