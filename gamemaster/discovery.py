@@ -1,12 +1,16 @@
 """Read-only questions a front end asks the Mac: which iPhones are connected, which Apple teams can sign, how much
 disk is free. Nothing here changes anything."""
 import json
+import os
 import re
 import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
+
+from . import cleanup
+from .detect import InputKind, detect
 
 Runner = Callable[..., tuple[int, str]]
 
@@ -74,6 +78,27 @@ def teams(run: Runner = default_run) -> list[dict]:
             if _TEAM_ID.fullmatch(team) and team not in found:
                 found[team] = fields.get("O", "")
     return [{"id": i, "name": n} for i, n in found.items()]
+
+
+def porter_games_dir(environment: dict | None = None) -> Path:
+    """Where mac-game-porter keeps the games it unpacked (PORTER_HOME moves it)."""
+    env = os.environ if environment is None else environment
+    home = env.get("PORTER_HOME") or str(Path.home() / "Library/Application Support/MacGamePorter")
+    return Path(home) / "games"
+
+
+def earlier_unpacks(games: Path | None = None) -> list[dict]:
+    """Unpacked games already on this Mac that GameMaster can build, so a repack need not be unpacked again."""
+    games = Path(games) if games else porter_games_dir()
+    if not games.is_dir():
+        return []
+    found = []
+    for folder in sorted(p for p in games.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        kind = detect(folder)
+        if kind in (InputKind.SWITCH1, InputKind.SWITCH2, InputKind.WINDOWS):
+            found.append({"name": folder.name, "path": str(folder), "kind": kind.value,
+                          "bytes": cleanup.folder_size(folder)})
+    return found
 
 
 def disk(path: Path) -> dict:

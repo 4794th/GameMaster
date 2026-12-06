@@ -113,7 +113,9 @@ work_root     = "~/Library/Caches/GameMaster/work"
 
 ```sh
 gamemaster detect <input>                       # what is this? repack | windows | switch1 | switch2 | unknown
-gamemaster extract <repack> [--name "Game"]    # unpack a repack, then say what is inside (build that next)
+gamemaster extract <repack> [--name "Game"] [--reuse <folder>]   # unpack a repack, then say what is inside (build that next);
+                                                # --reuse links an earlier unpack instead (no copy, no extra disk)
+gamemaster earlier-unpacks                      # games already unpacked on this Mac that --reuse can use
 gamemaster build  <input> --target mac|ios [--name "Game"] [--out DIR] [--keys prod.keys] \
                           [--engine mng|nx2apple] [--romfs separate] [--shader-files] \
                           [--icon FILE] [--fallback-icon FILE] \
@@ -210,6 +212,7 @@ time). The last line is always `{"event":"done","code":N}`, the exit code.
 | `error` | `code`, `message`: a problem the user can fix (see below) |
 | `plan` | `steps`: the `argv` and `cwd` of each step (`build --dry-run`) |
 | `detect` | `kind`, `targets` per engine |
+| `earlier_unpacks` | `folders`: `name`, `path`, `kind`, `bytes` of games already unpacked on this Mac (`gamemaster earlier-unpacks`) |
 | `unpacked` | `folder`, `kind`, `input`, `files`, `emulator`, `targets`, `keys` (`gamemaster extract`; `keys` is the path of a `prod.keys` found in the repack, or `null`) |
 | `doctor` | `problems`: list of `{code, message}` |
 | `requirement` | `id`, `name`, `ok`, `detail`, `hint`, `fixable`, `optional` (`setup`; `setup --fix <id>` runs one fix) |
@@ -220,7 +223,7 @@ time). The last line is always `{"event":"done","code":N}`, the exit code.
 | `work_folders` / `cleaned` | sizes of GameMaster's work folders / what `clean` freed |
 
 Error codes: `backend_missing`, `icloud_output`, `low_disk`, `no_metal`, `stale_staging`, `input_unrecognised`,
-`unpack_first`, `not_a_repack`, `unpacked_unknown`, `windows_to_ios`, `target_unavailable`, `missing_keys`, `ios_only_option`, `icon_missing`, `missing_team`,
+`unpack_first`, `not_a_repack`, `unpacked_unknown`, `reuse_missing`, `reuse_unknown`, `reuse_cross_volume`, `reuse_link_failed`, `windows_to_ios`, `target_unavailable`, `missing_keys`, `ios_only_option`, `icon_missing`, `missing_team`,
 `needs_install`, `work_dir_unsupported`, `no_xcode_account`, `phone_not_found`, `several_phones`, `build_failed`,
 `install_failed`, `push_failed`, `romfs_missing`, `xcode_project`, `unknown_requirement`, `needs_user`,
 `unknown_work_folder`, `not_ours`, `bad_level`, `interactive_in_json`. Anything else is `error`.

@@ -1,5 +1,6 @@
 """gamemaster detect | build | doctor | setup | clean   (add --json for events a front end can read, see events.py)"""
 import argparse
+import errno
 import os
 import shlex
 import shutil
@@ -124,6 +125,37 @@ def _repack_bytes(folder: Path) -> int:
     return sum(p.stat().st_size for p in folder.iterdir() if p.is_file())
 
 
+def _link_tree(source: Path, dest: Path) -> None:
+    """Mirror `source` into `dest` with hard links: the same files under a second name, no extra disk. A copy of tens
+    of GB is never made silently; a folder on another disk is refused instead."""
+    for root, dirs, files in os.walk(source):
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        target = dest / Path(root).relative_to(source)
+        target.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            file = Path(root, name)
+            if file.is_symlink():
+                continue
+            try:
+                os.link(file, target / name)
+            except OSError as e:
+                if e.errno == errno.EXDEV:
+                    raise GameMasterError(f"{source} is on a different disk than GameMaster's work folder, so it cannot "
+                                          "be linked. Copy it to the same disk first", "reuse_cross_volume") from e
+                raise GameMasterError(f"could not link {file}: {e.strerror}", "reuse_link_failed") from e
+
+
+def cmd_earlier_unpacks(args, cfg, **_):
+    sink = Sink(args.json)
+    found = discovery.earlier_unpacks()
+    for f in found:
+        sink.text(f"{f['bytes'] / 1e9:8.1f} GB  {f['kind']:8}  {f['path']}")
+    if not found:
+        sink.text("no earlier unpacks found")
+    sink.event("earlier_unpacks", folders=found)
+    return 0
+
+
 def _link_or_copy(src: Path, dst: Path) -> None:
     """A second name for the same file (no extra disk); a copy only when linking is impossible."""
     try:
@@ -141,18 +173,29 @@ def cmd_extract(args, cfg, **preflight_opts):
     name = args.name or src.name
     work = cleanup.work_dir_for(cfg.work_root, name)
     dest = work / "unpacked"
+    reuse = Path(args.reuse).expanduser() if args.reuse else None
+    if reuse is not None:
+        if not reuse.is_dir():
+            raise GameMasterError(f"{reuse} is not a folder", "reuse_missing")
+        if detect(reuse) not in (InputKind.SWITCH1, InputKind.SWITCH2, InputKind.WINDOWS):
+            raise GameMasterError(f"{reuse} holds no Switch game file or Windows game GameMaster can build", "reuse_unknown")
     problems = preflight(InputKind.REPACK, Target.MAC, work, cfg, **preflight_opts)
     free_bytes = preflight_opts.get("free_bytes")
     need = int(_repack_bytes(src) * 1.6) + 5 * (1 << 30)        # a game unpacks to about 1.5 times its repack
-    if free_bytes and free_bytes(work) < need and not any(getattr(p, "code", "") == "low_disk" for p in problems):
+    if reuse is not None:
+        # Linking an earlier unpack needs no porter and no space: only the iCloud check still applies.
+        problems = [p for p in problems if getattr(p, "code", "") == "icloud_output"]
+    elif free_bytes and free_bytes(work) < need and not any(getattr(p, "code", "") == "low_disk" for p in problems):
         problems.append(Problem(f"free space below {need // (1 << 30)} GB where the unpacked game will be written",
                                 "low_disk"))
     if problems:
         for p in problems:
             sink.error(getattr(p, "code", "error"), str(p))
         return 2
-    steps = PorterBackend(cfg).extract_plan(src, dest)
+    steps = [] if reuse is not None else PorterBackend(cfg).extract_plan(src, dest)
     if args.dry_run:
+        if reuse is not None:
+            sink.text(f"would reuse the earlier unpack in {reuse} (linked, not copied)")
         for s in steps:
             sink.text(f"{shlex.join(s.argv)} (in {s.cwd})")
         sink.event("plan", steps=[{"argv": s.argv, "cwd": str(s.cwd)} for s in steps])
@@ -161,6 +204,15 @@ def cmd_extract(args, cfg, **preflight_opts):
     marker = dest / UNPACKED_MARKER
     if marker.exists():
         sink.text(f"already unpacked in {dest}")
+    elif reuse is not None:
+        shutil.rmtree(dest, ignore_errors=True)
+        sink.text(f"reusing the earlier unpack in {reuse}")
+        try:
+            _link_tree(reuse, dest)
+        except GameMasterError:
+            shutil.rmtree(dest, ignore_errors=True)         # never leave a half-linked folder behind
+            raise
+        marker.write_text("linked from an earlier unpack by GameMaster\n")
     else:
         if dest.exists():
             shutil.rmtree(dest)             # a half-finished earlier attempt, inside our own marked work folder
@@ -405,8 +457,11 @@ def build_parser() -> argparse.ArgumentParser:
     x = sub.add_parser("extract", help="unpack a repack, then say what is inside (build that next)")
     x.add_argument("input", help="the repack folder (setup.exe plus FreeArc .bin files)")
     x.add_argument("--name", help="the game's name (default: the folder's name); names its work folder")
+    x.add_argument("--reuse", metavar="FOLDER",
+                   help="use an earlier unpack of this game (linked, not copied) instead of unpacking again")
     x.add_argument("--dry-run", action="store_true")
     json_flag(x)
+    json_flag(sub.add_parser("earlier-unpacks", help="games already unpacked on this Mac (reusable with extract --reuse)"))
     doc = sub.add_parser("doctor")
     json_flag(doc)
     json_flag(sub.add_parser("devices", help="connected iPhones and iPads"))
@@ -427,7 +482,7 @@ def main(argv: list[str] | None = None, *, cfg: Config | None = None, **prefligh
     cfg = cfg or load_config()
     handler = {"detect": cmd_detect, "build": cmd_build, "doctor": cmd_doctor, "setup": cmd_setup,
                "clean": cmd_clean, "devices": cmd_devices, "teams": cmd_teams, "disk": cmd_disk,
-               "extract": cmd_extract}[args.cmd]
+               "extract": cmd_extract, "earlier-unpacks": cmd_earlier_unpacks}[args.cmd]
     sink = Sink(args.json)
     try:
         code = handler(args, cfg, **preflight_opts)

@@ -33,6 +33,8 @@ final class BuildModel: ObservableObject {
     @Published var unpackLog: [String] = []
     @Published var unpackError: FriendlyError?
     @Published var unpacked: Unpacked?
+    @Published var earlier: [EarlierUnpack] = []
+    @Published var reusing = false
     private var unpackCLI: CLIRunner?
     private var unpackActivity: NSObjectProtocol?
 
@@ -75,6 +77,16 @@ final class BuildModel: ObservableObject {
             if kind == nil { kind = "unknown" }
             detecting = false
             if !allowedTargets.contains(options.target), let first = allowedTargets.first { options.target = first }
+            if isRepack { loadEarlierUnpacks() }
+        }
+    }
+
+    /// Games already unpacked on this Mac, offered so a repack is not unpacked a second time.
+    func loadEarlierUnpacks() {
+        guard let runtime = app.runtime else { return }
+        Task {
+            let found = try? await CLIRunner(runtime: runtime).collect(Commands.earlierUnpacks)
+            for case .earlierUnpacks(let list) in found?.events ?? [] { earlier = list }
         }
     }
 
@@ -101,9 +113,10 @@ final class BuildModel: ObservableObject {
     // MARK: unpacking a repack
 
     /// Unpack the repack into GameMaster's work folder. When it is done, `unpacked` says what is inside.
-    func startUnpack() {
+    func startUnpack(reuse: String? = nil) {
         guard let runtime = app.runtime, !unpacking else { return }
         let source = options.input
+        reusing = reuse != nil
         unpackError = nil
         unpackLog = []
         unpacked = nil
@@ -114,7 +127,7 @@ final class BuildModel: ObservableObject {
         let runner = CLIRunner(runtime: runtime)
         unpackCLI = runner
         do {
-            try runner.start(Commands.extract(input: source, name: displayName.trimmingCharacters(in: .whitespaces)),
+            try runner.start(Commands.extract(input: source, name: displayName.trimmingCharacters(in: .whitespaces), reuse: reuse),
                              onEvent: { [weak self] event in BuildModel.onMain { self?.handleUnpack(event) } },
                              onExit: { [weak self] code in BuildModel.onMain { self?.finishUnpack(code: code) } })
         } catch {
@@ -361,6 +374,8 @@ final class BuildModel: ObservableObject {
         unpackError = nil
         unpackLog = []
         unpacking = false
+        reusing = false
+        earlier = []
     }
 
     func backToOptions() { step = .options }

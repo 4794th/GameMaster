@@ -65,6 +65,12 @@ final class EventTests: XCTestCase {
             targets: ["default": ["ios", "mac"], "nx2apple": ["ios", "mac"]], keys: nil)))
     }
 
+    func testEarlierUnpacks() {
+        let line = #"{"event": "earlier_unpacks", "folders": [{"name": "metroid", "path": "/p/metroid", "kind": "switch1", "bytes": 29100000000}]}"#
+        XCTAssertEqual(GMEvent.parse(line), .earlierUnpacks([EarlierUnpack(name: "metroid", path: "/p/metroid", kind: "switch1", bytes: 29100000000)]))
+        XCTAssertEqual(GMEvent.parse(#"{"event": "earlier_unpacks", "folders": []}"#), .earlierUnpacks([]))
+    }
+
     func testUnpackedCarriesTheKeysPathWhenOneWasFound() {
         let line = #"{"event": "unpacked", "kind": "switch1", "input": "/i", "keys": "/w/G/unpacked/data/keys/prod.keys"}"#
         guard case .unpacked(let u) = GMEvent.parse(line) else { return XCTFail("not unpacked") }
@@ -163,6 +169,8 @@ final class BuildOptionsTests: XCTestCase {
         XCTAssertEqual(Commands.detect("/x"), ["detect", "/x", "--json"])
         XCTAssertEqual(Commands.fix("homebrew"), ["setup", "--fix", "homebrew", "--json"])
         XCTAssertEqual(Commands.extract(input: "/r", name: "G"), ["extract", "/r", "--name", "G", "--json"])
+        XCTAssertEqual(Commands.extract(input: "/r", name: "G", reuse: "/u"), ["extract", "/r", "--name", "G", "--json", "--reuse", "/u"])
+        XCTAssertEqual(Commands.earlierUnpacks, ["earlier-unpacks", "--json"])
         XCTAssertEqual(Commands.disk(out: "/o"), ["disk", "--json", "--out", "/o"])
         XCTAssertEqual(Commands.clean(name: "G", level: "cheap"), ["clean", "--name", "G", "--level", "cheap", "--json"])
     }

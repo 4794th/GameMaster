@@ -98,6 +98,31 @@ struct ChooseStep: View {
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }.padding(6)
             }
+            GroupBox("Already unpacked?") {
+                VStack(alignment: .leading, spacing: 8) {
+                    if model.earlier.isEmpty {
+                        Text("If you unpacked this game before, you can reuse it instead of unpacking again. It is linked, not copied, so it takes no extra space.")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("These are already unpacked on this Mac. Reusing one is instant and takes no extra space.")
+                            .font(.callout).foregroundStyle(.secondary)
+                        ForEach(model.earlier) { item in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(item.name).font(.headline)
+                                    Text("\(kindName(item.kind)), \(formatBytes(item.bytes))").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Use this one") { model.startUnpack(reuse: item.path) }
+                                    .disabled(model.displayName.trimmingCharacters(in: .whitespaces).isEmpty)
+                            }
+                        }
+                    }
+                    Button("Choose another unpacked folder…") {
+                        if let url = Pick.folder("Choose the folder where this game was already unpacked") { model.startUnpack(reuse: url.path) }
+                    }.disabled(model.displayName.trimmingCharacters(in: .whitespaces).isEmpty)
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
+            }
         }
         HStack {
             Spacer()
@@ -113,15 +138,24 @@ struct ChooseStep: View {
 
 // MARK: 1b. unpack a repack
 
+func kindName(_ kind: String) -> String {
+    switch kind {
+    case "switch1": return "Switch game"
+    case "switch2": return "Switch 2 game"
+    case "windows": return "Windows game"
+    default: return kind
+    }
+}
+
 struct UnpackStep: View {
     @ObservedObject var model: BuildModel
     @EnvironmentObject var app: AppModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Unpacking \(model.displayName)").font(.largeTitle.bold())
+            Text((model.reusing ? "Reusing the unpack of " : "Unpacking ") + model.displayName).font(.largeTitle.bold())
             if model.unpacking {
-                ProgressView("Unpacking… this can take a long time")
+                ProgressView(model.reusing ? "Linking the earlier unpack…" : "Unpacking… this can take a long time")
                 Label("You can leave this window. GameMaster keeps your Mac awake and tells you when it is done.", systemImage: "clock")
                     .foregroundStyle(.secondary)
                 DisclosureGroup("Details") { LogView(lines: model.unpackLog) }

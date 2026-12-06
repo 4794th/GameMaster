@@ -52,6 +52,15 @@ public struct PlanStep: Equatable {
     public var cwd: String
 }
 
+/// A game already unpacked on this Mac (for example by the porter), reusable instead of unpacking a repack again.
+public struct EarlierUnpack: Equatable, Identifiable {
+    public var id: String { path }
+    public var name: String
+    public var path: String
+    public var kind: String
+    public var bytes: Int64
+}
+
 /// What `gamemaster extract` found inside an unpacked repack.
 public struct Unpacked: Equatable {
     public var folder: String                 // where it was unpacked
@@ -84,6 +93,7 @@ public enum GMEvent: Equatable {
     case teams([Team])
     case disk(DiskInfo)
     case unpacked(Unpacked)
+    case earlierUnpacks([EarlierUnpack])
     case cleanup(choice: String, freedBytes: Int64)
     case workFolders(root: String, totalBytes: Int64, folders: [WorkFolder])
     case cleaned(freedBytes: Int64, folders: Int, dryRun: Bool)
@@ -132,6 +142,11 @@ public enum GMEvent: Equatable {
                                       files: obj["files"] as? [String] ?? [], emulator: bool("emulator"),
                                       targets: obj["targets"] as? [String: [String]] ?? [:],
                                       keys: obj["keys"] as? String))
+        case "earlier_unpacks":
+            return .earlierUnpacks(list("folders").map {
+                EarlierUnpack(name: $0["name"] as? String ?? "", path: $0["path"] as? String ?? "",
+                              kind: $0["kind"] as? String ?? "", bytes: ($0["bytes"] as? NSNumber)?.int64Value ?? 0)
+            })
         case "cleanup":
             return .cleanup(choice: str("choice"), freedBytes: int64("freed_bytes"))
         case "work_folders":
