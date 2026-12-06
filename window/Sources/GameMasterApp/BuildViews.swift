@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import UniformTypeIdentifiers
 import GameMasterCore
 
@@ -461,6 +462,7 @@ struct FinishedStep: View {
 struct CleanupCard: View {
     @ObservedObject var model: BuildModel
     var folder: WorkFolder
+    @State private var confirmDelete = false
 
     var body: some View {
         GroupBox("Work files: \(formatBytes(folder.bytes))") {
@@ -470,11 +472,18 @@ struct CleanupCard: View {
                 HStack {
                     Button("Keep them") { model.workFolder = nil }
                     Button("Clear the build output") { model.cleanUp(level: "cheap") }
-                    Button("Delete everything", role: .destructive) { model.cleanUp(level: "all") }
+                    Button("Open in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: folder.path, isDirectory: true)) }
+                    Spacer()
+                    Button("Delete everything") { confirmDelete = true }.buttonStyle(.borderedProminent).tint(.red)
                 }
                 Text("“Clear the build output” removes only what the next build recreates in minutes. “Delete everything” frees the most space; the next build of this game starts from scratch.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(6)
+        }
+        .confirmationDialog("Delete all work files of this game?", isPresented: $confirmDelete) {
+            Button("Delete everything", role: .destructive) { model.cleanUp(level: "all") }
+        } message: {
+            Text("This removes \(formatBytes(folder.bytes)). Building this game again starts from scratch.")
         }
     }
 }

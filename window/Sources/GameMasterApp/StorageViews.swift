@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import GameMasterCore
 
 struct StorageView: View {
@@ -9,6 +10,8 @@ struct StorageView: View {
 
 struct StorageList: View {
     @ObservedObject var model: StorageModel
+    @State private var folderToDelete: WorkFolder?
+    @State private var confirmDeleteAll = false
 
     var body: some View {
         ScrollView {
@@ -17,6 +20,9 @@ struct StorageList: View {
                     Text("Storage").font(.largeTitle.bold())
                     Spacer()
                     if model.loading { ProgressView().controlSize(.small) }
+                    if let root = model.disk?.workRoot, !root.isEmpty {
+                        Button("Open in Finder") { StorageList.open(root) }
+                    }
                     Button("Refresh") { model.refresh() }
                 }
                 if let disk = model.disk {
@@ -41,16 +47,19 @@ struct StorageList: View {
                                         Text(formatBytes(folder.bytes)).foregroundStyle(.secondary)
                                     }
                                     Spacer()
+                                    Button("Open in Finder") { StorageList.open(folder.path) }
                                     Button("Clear build output") { model.clean(folder, level: "cheap") }
-                                    Button("Delete", role: .destructive) { model.clean(folder, level: "all") }
+                                    Button("Delete") { folderToDelete = folder }.foregroundStyle(.red)
                                 }
                             }
-                            Divider()
-                            HStack {
-                                Spacer()
-                                Button("Delete everything", role: .destructive) { model.clean(nil, level: "all") }
-                            }
-                        }.padding(6)
+                        }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                    }
+                    // Under the list, and red: this one removes every game's work files at once.
+                    HStack {
+                        Spacer()
+                        Button("Delete everything") { confirmDeleteAll = true }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.red)
                     }
                 }
                 if let message = model.message { Label(message, systemImage: "checkmark.circle").foregroundStyle(.secondary) }
@@ -61,5 +70,22 @@ struct StorageList: View {
             .frame(maxWidth: 760, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .confirmationDialog("Delete the work files of \(folderToDelete?.name ?? "this game")?",
+                            isPresented: Binding(get: { folderToDelete != nil }, set: { if !$0 { folderToDelete = nil } }),
+                            presenting: folderToDelete) { folder in
+            Button("Delete", role: .destructive) { model.clean(folder, level: "all") }
+        } message: { folder in
+            Text("This removes \(formatBytes(folder.bytes)). Building this game again starts from scratch.")
+        }
+        .confirmationDialog("Delete all of GameMaster's work files?", isPresented: $confirmDeleteAll) {
+            Button("Delete everything", role: .destructive) { model.clean(nil, level: "all") }
+        } message: {
+            Text("This removes \(formatBytes(model.totalBytes)) for every game. Building any of them again starts from scratch.")
+        }
+    }
+
+    /// Show a folder in Finder (opening it, not just selecting it in its parent).
+    static func open(_ path: String) {
+        NSWorkspace.shared.open(URL(fileURLWithPath: path, isDirectory: true))
     }
 }
