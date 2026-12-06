@@ -151,6 +151,13 @@ struct UnpackStep: View {
                     Label("The repack also contains an emulator. GameMaster ignores it: it builds the game itself, not the emulator.",
                           systemImage: "info.circle").foregroundStyle(.secondary)
                 }
+                if u.keys != nil {
+                    Label("A keys file was found inside the repack and will be used. Only where it is shown, never what is in it.",
+                          systemImage: "key").foregroundStyle(.secondary)
+                } else if u.kind == "switch1" {
+                    Label("No keys file was inside. You will choose your own prod.keys in the next step.",
+                          systemImage: "key").foregroundStyle(.orange)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
         }
         HStack {

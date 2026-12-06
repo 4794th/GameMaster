@@ -137,7 +137,8 @@ gamemaster build ~/Downloads/some-game --target mac --name "Some Game"
 # a Switch 2 .nup, to an iPhone IPA
 gamemaster build ~/Downloads/game.nup --target ios --engine nx2apple --name "My Game" --out ~/Applications
 
-# a Switch 1 dump needs your keys
+# a Switch 1 dump needs your keys (if a repack you unpacked contains a prod.keys, `extract` finds it and
+# `build` uses it for that game; GameMaster never reads or shows what is inside a keys file)
 gamemaster build ~/Downloads/game.nsp --target mac --keys ~/keys/prod.keys
 ```
 
@@ -209,7 +210,7 @@ time). The last line is always `{"event":"done","code":N}`, the exit code.
 | `error` | `code`, `message`: a problem the user can fix (see below) |
 | `plan` | `steps`: the `argv` and `cwd` of each step (`build --dry-run`) |
 | `detect` | `kind`, `targets` per engine |
-| `unpacked` | `folder`, `kind`, `input`, `files`, `emulator`, `targets` (`gamemaster extract`) |
+| `unpacked` | `folder`, `kind`, `input`, `files`, `emulator`, `targets`, `keys` (`gamemaster extract`; `keys` is the path of a `prod.keys` found in the repack, or `null`) |
 | `doctor` | `problems`: list of `{code, message}` |
 | `requirement` | `id`, `name`, `ok`, `detail`, `hint`, `fixable`, `optional` (`setup`; `setup --fix <id>` runs one fix) |
 | `devices` | `devices`: `udid`, `name`, `model`, `os`, `connected`, `paired` for each iPhone/iPad (`gamemaster devices`) |

@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import cleanup, discovery
+from . import cleanup, discovery, keys as keyfinder
 from .backends.mng import MngBackend
 from .backends.nx2apple import InstallRequest, Nx2AppleBackend
 from .backends.porter import PorterBackend
@@ -61,6 +61,10 @@ def cmd_build(args, cfg, choose=None, **preflight_opts):
             sink.error(getattr(p, "code", "error"), str(p))
         return 2
     keys = Path(args.keys).expanduser() if args.keys else None
+    if keys is None and kind == InputKind.SWITCH1:
+        keys = _keys_from_unpacked_repack(src, cfg)
+        if keys:
+            sink.text(f"using the keys file found in the repack: {keys}")
     extra = {}
     ios_only = (args.romfs != "bundle" or args.shader_files or args.install or args.push_romfs
                 or args.icon or args.fallback_icon)
@@ -106,6 +110,14 @@ def cmd_build(args, cfg, choose=None, **preflight_opts):
     if code == 0 and work is not None:
         _offer_cleanup(work, cfg, args.cleanup, choose, sink)
     return code
+
+
+def _keys_from_unpacked_repack(src: Path, cfg: Config) -> Path | None:
+    """`extract` leaves <work>/unpacked and <work>/input. Building that input needs keys: use the repack's own file.
+    Only for folders GameMaster made itself, so nothing outside its work root is ever searched."""
+    if src.name != "input" or not cleanup.is_ours(src.parent, cfg.work_root):
+        return None
+    return keyfinder.find_keys(src.parent / "unpacked")
 
 
 def _repack_bytes(folder: Path) -> int:
@@ -173,13 +185,16 @@ def cmd_extract(args, cfg, **preflight_opts):
     emulator = any(p.suffix.lower() == ".exe" and p.stem.lower() in EMULATORS
                    for p in dest.iterdir() if p.is_file())
     names = [f.name for f in files]
+    keys_file = keyfinder.find_keys(dest) if kind in (InputKind.SWITCH1,) else None
     label = {"switch1": "a Nintendo Switch game", "switch2": "a Nintendo Switch 2 game",
              "windows": "a Windows game"}[kind.value]
     sink.text(f"unpacked: {label}" + (f" ({', '.join(names)})" if names else ""))
     if emulator:
         sink.text("it also contains an emulator (ignored): GameMaster builds the game itself, not the emulator")
+    if keys_file:
+        sink.text(f"found a keys file in the repack: {keys_file}")
     sink.event("unpacked", folder=str(dest), kind=kind.value, input=str(build_input), files=names,
-               emulator=emulator, targets=_targets_for(kind))
+               emulator=emulator, targets=_targets_for(kind), keys=str(keys_file) if keys_file else None)
     return 0
 
 

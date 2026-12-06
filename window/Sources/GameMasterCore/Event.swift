@@ -60,6 +60,7 @@ public struct Unpacked: Equatable {
     public var files: [String]                // the Switch game files found
     public var emulator: Bool                 // the repack also shipped an emulator, which is ignored
     public var targets: [String: [String]]
+    public var keys: String?                  // the path of a prod.keys found in the repack (never its contents)
 }
 
 public struct DiskInfo: Equatable {
@@ -129,7 +130,8 @@ public enum GMEvent: Equatable {
         case "unpacked":
             return .unpacked(Unpacked(folder: str("folder"), kind: str("kind"), input: str("input"),
                                       files: obj["files"] as? [String] ?? [], emulator: bool("emulator"),
-                                      targets: obj["targets"] as? [String: [String]] ?? [:]))
+                                      targets: obj["targets"] as? [String: [String]] ?? [:],
+                                      keys: obj["keys"] as? String))
         case "cleanup":
             return .cleanup(choice: str("choice"), freedBytes: int64("freed_bytes"))
         case "work_folders":

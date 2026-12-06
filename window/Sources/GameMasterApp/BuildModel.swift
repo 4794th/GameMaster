@@ -153,6 +153,7 @@ final class BuildModel: ObservableObject {
         options.input = u.input
         kind = u.kind
         targets = u.targets
+        if options.keys == nil { options.keys = u.keys }          // a keys file found inside the repack
         if !allowedTargets.contains(options.target), let first = allowedTargets.first { options.target = first }
         step = .options
     }

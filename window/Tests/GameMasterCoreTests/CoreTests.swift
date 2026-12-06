@@ -62,7 +62,15 @@ final class EventTests: XCTestCase {
         let line = #"{"event": "unpacked", "folder": "/w/G/unpacked", "kind": "switch1", "input": "/w/G/input", "files": ["MP4B.nsp"], "emulator": true, "targets": {"default": ["ios", "mac"], "nx2apple": ["ios", "mac"]}}"#
         XCTAssertEqual(GMEvent.parse(line), .unpacked(Unpacked(
             folder: "/w/G/unpacked", kind: "switch1", input: "/w/G/input", files: ["MP4B.nsp"], emulator: true,
-            targets: ["default": ["ios", "mac"], "nx2apple": ["ios", "mac"]])))
+            targets: ["default": ["ios", "mac"], "nx2apple": ["ios", "mac"]], keys: nil)))
+    }
+
+    func testUnpackedCarriesTheKeysPathWhenOneWasFound() {
+        let line = #"{"event": "unpacked", "kind": "switch1", "input": "/i", "keys": "/w/G/unpacked/data/keys/prod.keys"}"#
+        guard case .unpacked(let u) = GMEvent.parse(line) else { return XCTFail("not unpacked") }
+        XCTAssertEqual(u.keys, "/w/G/unpacked/data/keys/prod.keys")
+        guard case .unpacked(let none) = GMEvent.parse(#"{"event": "unpacked", "kind": "switch1", "keys": null}"#) else { return XCTFail() }
+        XCTAssertNil(none.keys)
     }
 
     func testUnpackedWithMissingFieldsStillParses() {
