@@ -11,14 +11,20 @@ def device(udid, name, reality="physical", platform="iOS", tunnel="connected", p
             "connectionProperties": {"tunnelState": tunnel, "pairingState": pairing}}
 
 
-def devicectl(devs, code=0):
-    """A runner that behaves like `xcrun devicectl list devices --json-output FILE`."""
+def devicectl(devs, code=0, usb=(), network=(), table=""):
+    """A runner that behaves like `xcrun devicectl list devices` (JSON and text) and `idevice_id -l` / `-n`."""
     def run(argv, input=None):
-        if code == 0:
-            path = argv[argv.index("--json-output") + 1]
-            with open(path, "w") as f:
-                json.dump({"info": {}, "result": {"devices": devs}}, f)
-        return code, ""
+        if argv[0] == "idevice_id":
+            found = usb if argv[1] == "-l" else network
+            return 0, "\n".join(found)
+        if argv[:4] == ["xcrun", "devicectl", "list", "devices"]:
+            if "--json-output" in argv:
+                if code == 0:
+                    with open(argv[argv.index("--json-output") + 1], "w") as f:
+                        json.dump({"info": {}, "result": {"devices": devs}}, f)
+                return code, ""
+            return 0, table
+        return 1, ""
     return run
 
 
@@ -37,6 +43,39 @@ def test_a_phone_off_the_cable_is_listed_but_not_connected():
 
 def test_an_unpaired_phone_says_so():
     assert discovery.devices(devicectl([device("U1", "P", pairing="unpaired")]))[0]["paired"] is False
+
+
+def test_a_cabled_phone_is_connected_even_though_apples_tunnel_is_closed():
+    # devicectl reports tunnelState "disconnected" for a phone that is plugged in and paired: the tunnel only opens
+    # when a command needs it. The USB list (libimobiledevice) is what says the phone is really there.
+    phone = device("U1", "My iPhone", tunnel="disconnected")
+    assert discovery.devices(devicectl([phone], usb=["U1"]))[0]["connected"] is True
+
+
+def test_a_phone_found_over_the_network_is_connected():
+    phone = device("U1", "My iPhone", tunnel="disconnected")
+    assert discovery.devices(devicectl([phone], network=["U1"]))[0]["connected"] is True
+
+
+REAL_UDID = "00008160-000A408C0150000A"          # the shape of a real one (made-up digits)
+
+
+def test_devicectls_own_table_says_available_when_libimobiledevice_is_missing():
+    phone = device(REAL_UDID, "My iPhone", tunnel="disconnected")
+    table = (f"Name  Identifier  State  Model\n"
+             f"My iPhone              {REAL_UDID} (UDID)              available (paired)   iPhone (iPhone19,4)          physical\n")
+    assert discovery.devices(devicectl([phone], table=table))[0]["connected"] is True
+
+
+def test_an_unavailable_phone_is_not_connected():
+    phone = device(REAL_UDID, "My iPhone", tunnel="disconnected")
+    table = f"My iPhone              {REAL_UDID} (UDID)              unavailable   iPhone (iPhone19,4)          physical\n"
+    assert discovery.devices(devicectl([phone], table=table))[0]["connected"] is False
+
+
+def test_another_phone_on_the_cable_does_not_make_this_one_connected():
+    phone = device("U1", "My iPhone", tunnel="disconnected")
+    assert discovery.devices(devicectl([phone], usb=["U2"]))[0]["connected"] is False
 
 
 def test_devicectl_failing_means_no_devices():

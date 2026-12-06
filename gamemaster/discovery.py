@@ -27,8 +27,34 @@ def default_run(argv: list[str], input: str | None = None) -> tuple[int, str]:
     return p.returncode, p.stdout
 
 
+def _reachable_udids(run: Runner) -> set[str]:
+    """Phones libimobiledevice can reach right now: plugged in by cable (-l) or on the network (-n)."""
+    found: set[str] = set()
+    for flag in ("-l", "-n"):
+        code, out = run(["idevice_id", flag])
+        if code == 0:
+            found |= {line.split()[0] for line in out.splitlines() if line.strip()}
+    return found
+
+
+def _table_states(run: Runner) -> dict[str, str]:
+    """devicectl's own text table: udid -> its State word ("available", "connected", "unavailable", ...)."""
+    code, out = run(["xcrun", "devicectl", "list", "devices"])
+    states = {}
+    if code == 0:
+        for line in out.splitlines():
+            m = re.search(r"([0-9A-Za-z-]{8,})\s*\(UDID\)\s+(\S+)", line)
+            if m:
+                states[m.group(1)] = m.group(2).lower()
+    return states
+
+
 def devices(run: Runner = default_run) -> list[dict]:
-    """Physical iPhones and iPads Xcode knows about. `connected` is false when the phone is off the cable."""
+    """Physical iPhones and iPads Xcode knows about.
+
+    `connected` means the phone can be reached now. devicectl's own `tunnelState` is NOT that: it reads "disconnected"
+    for a phone that is plugged in and paired, because the tunnel only opens when a command needs it. So the phone
+    counts as connected when libimobiledevice lists it (cable or network) or devicectl's table calls it available."""
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "devices.json"
         code, _ = run(["xcrun", "devicectl", "list", "devices", "--json-output", str(out)])
@@ -38,14 +64,18 @@ def devices(run: Runner = default_run) -> list[dict]:
             raw = json.loads(out.read_text())["result"]["devices"]
         except (ValueError, KeyError):
             return []
+    reachable = _reachable_udids(run)
+    states = _table_states(run)
     found = []
     for dev in raw:
         hw, props, conn = (dev.get(k, {}) for k in ("hardwareProperties", "deviceProperties", "connectionProperties"))
         if hw.get("reality") != "physical" or hw.get("platform") != "iOS" or not hw.get("udid"):
             continue
-        found.append({"udid": hw["udid"], "name": props.get("name", ""), "model": hw.get("marketingName", ""),
-                      "os": props.get("osVersionNumber", ""),
-                      "connected": conn.get("tunnelState") != "disconnected",
+        udid = hw["udid"]
+        connected = (udid in reachable or states.get(udid) in ("available", "connected")
+                     or conn.get("tunnelState") == "connected")
+        found.append({"udid": udid, "name": props.get("name", ""), "model": hw.get("marketingName", ""),
+                      "os": props.get("osVersionNumber", ""), "connected": connected,
                       "paired": conn.get("pairingState") == "paired"})
     return found
 

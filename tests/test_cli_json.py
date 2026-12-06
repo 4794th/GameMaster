@@ -259,6 +259,8 @@ def test_setup_install_cannot_ask_questions_in_json_mode(tmp_path, capsys):
 
 def test_devices_json(tmp_path, capsys):
     def run(argv, input=None):
+        if "--json-output" not in argv:
+            return (0, "U1") if argv[:2] == ["idevice_id", "-l"] else (0, "")     # the extra reachability checks
         path = argv[argv.index("--json-output") + 1]
         Path(path).write_text(json.dumps({"result": {"devices": [{
             "hardwareProperties": {"udid": "U1", "marketingName": "iPhone", "platform": "iOS", "reality": "physical"},
