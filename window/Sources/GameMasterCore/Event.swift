@@ -10,6 +10,17 @@ public struct Stage: Equatable {
     public var done: Bool
 }
 
+public enum StageProgress {
+    /// How far through the whole build a stage event puts us, 0 to 1: finished stages count fully, the running one by
+    /// its own percentage when it has one. The total can change as a build learns more steps, so callers keep the
+    /// largest value seen (see BuildModel).
+    public static func fraction(of s: Stage) -> Double {
+        guard s.total > 0 else { return 0 }
+        let within = s.done ? 1.0 : min(max(Double(s.percent ?? 0) / 100, 0), 1)
+        return min(max((Double(s.index - 1) + within) / Double(s.total), 0), 1)
+    }
+}
+
 public struct Requirement: Equatable, Identifiable {
     public var id: String
     public var name: String

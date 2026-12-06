@@ -108,6 +108,33 @@ final class EventTests: XCTestCase {
     }
 }
 
+final class StageProgressTests: XCTestCase {
+    private func stage(_ i: Int, _ n: Int, _ p: Int?, done: Bool = false) -> Stage {
+        Stage(index: i, total: n, name: "x", percent: p, done: done)
+    }
+
+    func testARunningStageWithoutAPercentSitsAtItsStart() {
+        XCTAssertEqual(StageProgress.fraction(of: stage(2, 3, nil)), 1.0 / 3, accuracy: 0.0001)
+    }
+
+    func testAPercentMovesTheBarWithinTheStage() {
+        XCTAssertEqual(StageProgress.fraction(of: stage(2, 3, 50)), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(StageProgress.fraction(of: stage(1, 4, 100)), 0.25, accuracy: 0.0001)
+    }
+
+    func testAFinishedStageCountsFully() {
+        XCTAssertEqual(StageProgress.fraction(of: stage(2, 3, 100, done: true)), 2.0 / 3, accuracy: 0.0001)
+        XCTAssertEqual(StageProgress.fraction(of: stage(3, 3, nil, done: true)), 1, accuracy: 0.0001)
+    }
+
+    func testNonsenseIsClamped() {
+        XCTAssertEqual(StageProgress.fraction(of: stage(1, 0, 10)), 0)
+        XCTAssertEqual(StageProgress.fraction(of: stage(1, 2, 400)), 0.5, accuracy: 0.0001)      // 400% is the end of step 1 of 2
+        XCTAssertLessThanOrEqual(StageProgress.fraction(of: stage(9, 3, 100)), 1)
+        XCTAssertGreaterThanOrEqual(StageProgress.fraction(of: stage(0, 3, -50)), 0)
+    }
+}
+
 final class BuildOptionsTests: XCTestCase {
     func testMinimalMacBuild() {
         XCTAssertEqual(BuildOptions(input: "/g/x").arguments(),

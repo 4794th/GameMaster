@@ -45,6 +45,8 @@ final class BuildModel: ObservableObject {
     // Running and finished
     @Published var currentStage: Stage?
     @Published var finishedStages: [String] = []
+    @Published var progress: Double = 0                 // 0 to 1 over the whole build; never goes backwards
+    private var finishedKeys = Set<String>()
     @Published var logLines: [String] = []
     @Published var outcome: Outcome?
     @Published var workFolder: WorkFolder?
@@ -269,6 +271,8 @@ final class BuildModel: ObservableObject {
         lastError = nil
         currentStage = nil
         finishedStages = []
+        finishedKeys = []
+        progress = 0
         logLines = []
         workFolder = nil
         cleanupMessage = nil
@@ -290,12 +294,15 @@ final class BuildModel: ObservableObject {
     private func handle(_ event: GMEvent) {
         switch event {
         case .stage(let s):
+            let key = "\(s.index)/\(s.name)"
             if s.done {
+                finishedKeys.insert(key)
                 if !finishedStages.contains(s.name) { finishedStages.append(s.name) }
                 if currentStage?.name == s.name { currentStage = nil }
-            } else {
+            } else if !finishedKeys.contains(key) {          // a late update for a step that already finished
                 currentStage = s
             }
+            progress = max(progress, StageProgress.fraction(of: s))
         case .line(let text):
             logLines.append(text)
             if logLines.count > 3000 { logLines.removeFirst(500) }
@@ -313,6 +320,7 @@ final class BuildModel: ObservableObject {
         if cancelled {
             outcome = .cancelled
         } else if code == 0 && lastError == nil {
+            progress = 1
             outcome = .success
         } else {
             outcome = .failed(lastError ?? ErrorCatalog.describe(code: "build_stopped", message: ""))

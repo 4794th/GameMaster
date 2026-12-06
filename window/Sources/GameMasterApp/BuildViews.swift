@@ -398,11 +398,19 @@ struct RunningStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Building \(model.displayName)").font(.largeTitle.bold())
-            if let stage = model.currentStage {
-                Text("Step \(stage.index) of \(stage.total): \(stage.name)").font(.headline)
-                if let percent = stage.percent { ProgressView(value: Double(percent), total: 100) } else { ProgressView() }
-            } else {
-                ProgressView("Working…")
+            VStack(alignment: .leading, spacing: 6) {
+                if let stage = model.currentStage {
+                    Text("Step \(stage.index) of \(stage.total): \(stage.name)").font(.headline)
+                } else {
+                    Text(model.finishedStages.isEmpty ? "Starting…" : "Working…").font(.headline)
+                }
+                ProgressView(value: model.progress)
+                HStack {
+                    Text("\(Int(model.progress * 100))% of the whole build")
+                    Spacer()
+                    if let percent = model.currentStage?.percent { Text("this step: \(percent)%") }
+                }
+                .font(.caption).foregroundStyle(.secondary)
             }
             if !model.finishedStages.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
