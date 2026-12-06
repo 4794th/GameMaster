@@ -1,5 +1,23 @@
 import Foundation
 
+public enum GameIcon {
+    /// The image to show for a game that finished building: the one the user chose, else the game's own icon that
+    /// NX2Apple saved while extracting (`<work>/extract/<version>/icon.jpg`), else nil.
+    public static func file(chosen: String?, workFolder: String?, fileManager: FileManager = .default) -> URL? {
+        if let chosen, !chosen.isEmpty, fileManager.fileExists(atPath: chosen) { return URL(fileURLWithPath: chosen) }
+        guard let workFolder, !workFolder.isEmpty else { return nil }
+        let extract = URL(fileURLWithPath: workFolder).appendingPathComponent("extract")
+        let versions = ((try? fileManager.contentsOfDirectory(atPath: extract.path)) ?? []).sorted()
+        for version in versions {
+            for name in ["icon.jpg", "icon.png"] {
+                let candidate = extract.appendingPathComponent(version).appendingPathComponent(name)
+                if fileManager.fileExists(atPath: candidate.path) { return candidate }
+            }
+        }
+        return nil
+    }
+}
+
 public enum WorkFolders {
     /// A repack folder's name without its trailing "[... Repack]" tag (the same rule as gamemaster/cleanup.py).
     public static func friendlyName(_ name: String) -> String {

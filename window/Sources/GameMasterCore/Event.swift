@@ -56,6 +56,12 @@ public struct WorkFolder: Equatable, Identifiable {
     public var name: String
     public var path: String
     public var bytes: Int64
+
+    public init(name: String, path: String, bytes: Int64) {
+        self.name = name
+        self.path = path
+        self.bytes = bytes
+    }
 }
 
 public struct PlanStep: Equatable {

@@ -257,6 +257,43 @@ final class ErrorCatalogTests: XCTestCase {
     }
 }
 
+final class GameIconTests: XCTestCase {
+    private func temp() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gm-icon-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func touch(_ url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([0]).write(to: url)
+    }
+
+    func testTheImageTheUserChoseWins() throws {
+        let dir = try temp()
+        let chosen = dir.appendingPathComponent("mine.png")
+        try touch(chosen)
+        try touch(dir.appendingPathComponent("work/extract/v1/icon.jpg"))
+        XCTAssertEqual(GameIcon.file(chosen: chosen.path, workFolder: dir.appendingPathComponent("work").path), chosen)
+    }
+
+    func testAMissingChoiceFallsBackToTheGamesOwnIcon() throws {
+        let dir = try temp()
+        let own = dir.appendingPathComponent("work/extract/v131072/icon.jpg")
+        try touch(own)
+        XCTAssertEqual(GameIcon.file(chosen: dir.appendingPathComponent("gone.png").path,
+                                     workFolder: dir.appendingPathComponent("work").path), own)
+        XCTAssertEqual(GameIcon.file(chosen: nil, workFolder: dir.appendingPathComponent("work").path), own)
+    }
+
+    func testNothingFoundGivesNil() throws {
+        let dir = try temp()
+        XCTAssertNil(GameIcon.file(chosen: nil, workFolder: nil))
+        XCTAssertNil(GameIcon.file(chosen: "", workFolder: dir.path))
+        XCTAssertNil(GameIcon.file(chosen: nil, workFolder: dir.appendingPathComponent("missing").path))
+    }
+}
+
 final class WorkFolderTests: XCTestCase {
     func testFriendlyNameMatchesThePythonRule() {
         XCTAssertEqual(WorkFolders.friendlyName("Metroid Prime 4 - Beyond [FitGirl Repack]"), "Metroid Prime 4 - Beyond")

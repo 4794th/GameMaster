@@ -453,18 +453,52 @@ struct FinishedStep: View {
     }
 
     @ViewBuilder private var success: some View {
-        Label("All done", systemImage: "checkmark.seal.fill").font(.largeTitle.bold()).foregroundStyle(.green)
-        if model.installedOnPhone {
-            Text("\(model.displayName) is installed on your iPhone. Open it from the home screen. The first time you start the game, it prepares its graphics (about 20 minutes). Keep the app open and the phone charging.")
-        } else if let url = model.resultURL {
-            Text("\(url.lastPathComponent) is ready.")
-            Button("Show in Finder") { app.reveal(url) }
-        } else {
-            Text("The build finished.")
+        // The plaque: the game's icon with a green check on it, and "All done" underneath.
+        VStack(spacing: 16) {
+            ZStack(alignment: .bottomTrailing) {
+                GameIconView(image: model.finishIcon, size: 172)
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 64))
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, Color.green)
+                    .background(Circle().fill(Color.white).padding(8))
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 3)
+                    .offset(x: 18, y: 18)
+            }
+            .padding(.bottom, 10)
+            Text("All done").font(.system(size: 40, weight: .bold, design: .rounded)).foregroundStyle(Color.green)
+            Text(model.displayName).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 34)
+        .padding(.horizontal, 20)
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous)
+            .fill(LinearGradient(colors: [Color.green.opacity(0.28), Color.green.opacity(0.08)], startPoint: .top, endPoint: .bottom)))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.green.opacity(0.45), lineWidth: 1.5))
+
+        // What happened, and what to do next.
+        VStack(alignment: .leading, spacing: 10) {
+            if model.installedOnPhone {
+                Label("Installed on your iPhone. Open it from the home screen.", systemImage: "iphone.gen3")
+                    .font(.headline)
+                Label("The first time you start the game, it prepares its graphics (about 20 minutes). Keep the app open and the phone charging.",
+                      systemImage: "clock")
+                    .foregroundStyle(.secondary)
+            } else if let url = model.resultURL {
+                Label("\(url.lastPathComponent) is ready.", systemImage: "checkmark.circle").font(.headline)
+                Button("Show in Finder") { app.reveal(url) }
+            } else {
+                Label("The build finished.", systemImage: "checkmark.circle").font(.headline)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+
         if let folder = model.workFolder { CleanupCard(model: model, folder: folder) }
         if let message = model.cleanupMessage { Label(message, systemImage: "checkmark.circle").foregroundStyle(.secondary) }
-        HStack { Button("Build another game") { model.reset() }; Button("Open the log") { app.openLog(name: model.logName) } }
+        HStack {
+            Button("Build another game") { model.reset() }.buttonStyle(.borderedProminent).controlSize(.large)
+            Button("Open the log") { app.openLog(name: model.logName) }
+        }
     }
 
     private var buttons: some View {
@@ -472,6 +506,29 @@ struct FinishedStep: View {
             Button("Back to options") { model.backToOptions() }
             Button("Start over") { model.reset() }
         }
+    }
+}
+
+/// A game's icon the way it looks on a home screen: rounded, with a soft shadow. A plain game symbol when there is no image.
+struct GameIconView: View {
+    var image: NSImage?
+    var size: CGFloat
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
+            } else {
+                ZStack {
+                    LinearGradient(colors: [Color(red: 0.36, green: 0.30, blue: 0.95), Color(red: 0.10, green: 0.55, blue: 0.95)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Image(systemName: "gamecontroller.fill").font(.system(size: size * 0.46, weight: .semibold)).foregroundStyle(.white)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.225, style: .continuous))
+        .shadow(color: .black.opacity(0.35), radius: 12, y: 6)
     }
 }
 

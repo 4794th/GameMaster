@@ -81,6 +81,7 @@ Then the app walks you through it:
 The app contains no build logic. It runs the same `gamemaster` command described below, with `--json`, and shows
 the result. To build it yourself: `./window/build.sh` (needs Xcode); to test it: `cd window && swift test`.
 `GameMaster --bootstrap` (inside the app bundle) runs the first-run setup without a window, for testing and CI.
+`GameMaster --render-finished out.png [icon.png]` draws the success screen to an image without a window, to check how it looks.
 
 > The app's logic (events, options, errors, first-run setup) is covered by automated tests, and the first-run setup
 > has been run on an empty account. The screens themselves have not yet been used by a person, so expect rough edges.

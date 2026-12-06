@@ -1,3 +1,5 @@
+import SwiftUI
+import AppKit
 import Foundation
 import GameMasterCore
 
@@ -13,7 +15,37 @@ enum Headless {
         while !flag.done && Date() < deadline { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05)) }
     }
 
+    /// `GameMaster --render-finished out.png [icon.png]` draws the success screen to an image, without a window, so
+    /// its look can be checked where the screen cannot be captured (and in CI).
+    @MainActor private static func renderFinished(to path: String, icon: NSImage?) -> Int32 {
+        let app = AppModel()
+        let model = app.build
+        model.displayName = "Prince of Persia - The Lost Crown"
+        model.outcome = .success
+        model.options.target = .ios
+        model.options.install = true
+        model.finishIcon = icon
+        model.workFolder = WorkFolder(name: "Prince-of-Persia---The-Lost-Crown", path: "/tmp/sample", bytes: 22_230_000_000)
+        let view = FinishedStep(model: model)
+            .environmentObject(app)
+            .padding(24)
+            .frame(width: 780)
+            .background(Color(red: 0.15, green: 0.15, blue: 0.16))
+            .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 2
+        guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+              let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return 1 }
+        do { try png.write(to: URL(fileURLWithPath: path)) } catch { return 2 }
+        print("wrote \(path)")
+        return 0
+    }
+
     static func run(_ args: [String]) -> Int32? {
+        if let i = args.firstIndex(of: "--render-finished"), args.count > i + 1 {
+            let icon = args.count > i + 2 ? NSImage(contentsOfFile: args[i + 2]) : nil
+            return MainActor.assumeIsolated { renderFinished(to: args[i + 1], icon: icon) }
+        }
         guard args.contains("--bootstrap") else { return nil }
         setvbuf(stdout, nil, _IOLBF, 0)
         let home = Runtime.homeDirectory()

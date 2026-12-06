@@ -50,7 +50,9 @@ final class BuildModel: ObservableObject {
     @Published var logLines: [String] = []
     @Published var outcome: Outcome?
     @Published var workFolder: WorkFolder?
+    @Published var workPath: String?                 // stays even after "Keep them" hides the cleanup card
     @Published var cleanupMessage: String?
+    @Published var finishIcon: NSImage?              // what the finished screen shows for the game
 
     private var cli: CLIRunner?
     private var lastError: FriendlyError?
@@ -275,6 +277,8 @@ final class BuildModel: ObservableObject {
         progress = 0
         logLines = []
         workFolder = nil
+        workPath = nil
+        finishIcon = nil
         cleanupMessage = nil
         activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .userInitiated],
                                                           reason: "GameMaster is building a game")
@@ -322,6 +326,7 @@ final class BuildModel: ObservableObject {
         } else if code == 0 && lastError == nil {
             progress = 1
             outcome = .success
+            finishIcon = computeIcon()
         } else {
             outcome = .failed(lastError ?? ErrorCatalog.describe(code: "build_stopped", message: ""))
         }
@@ -344,6 +349,14 @@ final class BuildModel: ObservableObject {
 
     var installedOnPhone: Bool { outcome == .success && iosSelected && options.install }
 
+    /// The icon for the finished game: the image chosen in the options, else the game's own icon from its extracted
+    /// files, else (for a Mac app) the icon of the app that was built. nil shows a generic game symbol.
+    private func computeIcon() -> NSImage? {
+        if let url = GameIcon.file(chosen: options.icon, workFolder: workPath), let image = NSImage(contentsOf: url) { return image }
+        if let app = resultURL { return NSWorkspace.shared.icon(forFile: app.path) }
+        return nil
+    }
+
     /// The work files this build left (only iPhone builds through NX2Apple keep a work folder).
     func refreshWorkFolder() {
         guard let runtime = app.runtime else { return }
@@ -352,7 +365,9 @@ final class BuildModel: ObservableObject {
             let found = try? await CLIRunner(runtime: runtime).collect(Commands.listWork)
             for case .workFolders(_, _, let folders) in found?.events ?? [] {
                 workFolder = folders.first { $0.name == slug }
+                workPath = workFolder?.path
             }
+            finishIcon = computeIcon()
         }
     }
 
@@ -379,6 +394,8 @@ final class BuildModel: ObservableObject {
         targets = [:]
         outcome = nil
         workFolder = nil
+        workPath = nil
+        finishIcon = nil
         cleanupMessage = nil
         disk = nil
         unpacked = nil
