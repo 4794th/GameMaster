@@ -39,17 +39,21 @@ class Sink:
 
     def __init__(self, json_mode: bool):
         self.json_mode = json_mode
+        self.errors = 0                 # errors reported so far, so a generic one is only added when there is none
 
     def event(self, event: str, /, **fields) -> None:
         if self.json_mode:
             print(json.dumps({"event": event, **fields}, ensure_ascii=False), flush=True)
 
     def line(self, text: str) -> None:
+        marked = text.startswith(ERROR_MARK)
+        if marked:
+            self.errors += 1
         if not self.json_mode:
-            if not text.startswith(ERROR_MARK):      # the marker only duplicates the 'error:' line above it
+            if not marked:                           # the marker only duplicates the 'error:' line above it
                 print(text, flush=True)
             return
-        if text.startswith(ERROR_MARK):
+        if marked:
             code, _, message = text[len(ERROR_MARK):].strip().partition(": ")
             self.event("error", code=code, message=message)
             return
@@ -59,6 +63,7 @@ class Sink:
             self.event("stage", **stage)
 
     def error(self, code: str, message: str) -> None:
+        self.errors += 1
         if self.json_mode:
             self.event("error", code=code, message=message)
         else:

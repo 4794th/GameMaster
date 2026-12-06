@@ -58,9 +58,10 @@ def test_reusing_an_unpack_links_the_files_and_never_runs_the_porter(tmp_path, c
     work = cleanup.work_dir_for(cfg.work_root, "G")
     assert done["kind"] == "switch1" and done["files"] == ["MP4B.nsp"] and done["emulator"] is True
     assert done["input"] == str(work / "input")
+    unpacked = cleanup.unpacked_dir(work)
     for rel in ("MP4B.nsp", "citron.exe", "data/readme.txt"):               # mirrored, and linked not copied
-        assert os.stat(work / "unpacked" / rel).st_ino == os.stat(earlier / rel).st_ino
-    assert (work / "unpacked/.gamemaster-unpacked").exists()
+        assert os.stat(unpacked / rel).st_ino == os.stat(earlier / rel).st_ino
+    assert (unpacked / ".gamemaster-unpacked").exists()
     assert (earlier / "MP4B.nsp").read_bytes() == b"nsp"                    # the original is untouched
 
 
@@ -96,7 +97,7 @@ def test_a_folder_on_another_disk_is_refused_instead_of_copied(tmp_path, capsys,
                  "--json"], cfg=cfg, **OK)
     assert code == 2
     assert [e["code"] for e in events_of(capsys) if e["event"] == "error"] == ["reuse_cross_volume"]
-    assert not (cleanup.work_dir_for(cfg.work_root, "G") / "unpacked").exists()      # no half-linked folder left
+    assert not cleanup.unpacked_dir(cleanup.work_dir_for(cfg.work_root, "G")).exists()      # no half-linked folder left
 
 
 def test_reusing_twice_does_not_relink(tmp_path, capsys, monkeypatch):

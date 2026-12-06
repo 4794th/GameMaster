@@ -32,7 +32,7 @@ def events_of(capsys):
 
 
 def unpacked_dir(cfg, name="G"):
-    return cleanup.work_dir_for(cfg.work_root, name) / "unpacked"
+    return cleanup.unpacked_dir(cleanup.work_dir_for(cfg.work_root, name))
 
 
 def fake_unpack(files, code=0):
@@ -55,6 +55,17 @@ def fake_unpack(files, code=0):
 SWITCH_REPACK = {"MP4B.nsp": b"nsp", "citron.exe": b"MZ", "Qt6Core.dll": b"dll", "data/readme.txt": b"hi"}
 
 
+def test_each_game_unpacks_into_a_folder_with_its_own_name(tmp_path, capsys):
+    # The porter names its temporary work folder after this folder's NAME, so two games must never share it:
+    # one game's finished archives would be mistaken for the other's ("already extracted").
+    cfg = make_cfg(tmp_path)
+    names = []
+    for game in ("Metroid Prime 4", "Prince of Persia"):
+        main(["extract", str(make_repack(tmp_path)), "--name", game, "--dry-run", "--json"], cfg=cfg, **OK)
+        names.append(Path(events_of(capsys)[0]["steps"][0]["argv"][3]).name)
+    assert len(set(names)) == 2 and "unpacked" not in names
+
+
 def test_dry_run_plans_the_unpack_into_the_work_folder(tmp_path, capsys):
     cfg = make_cfg(tmp_path)
     code = main(["extract", str(make_repack(tmp_path)), "--name", "G", "--dry-run", "--json"], cfg=cfg, **OK)
@@ -75,13 +86,13 @@ def test_a_switch_repack_reports_the_console_file_and_a_clean_input(tmp_path, ca
     done = next(e for e in got if e["event"] == "unpacked")
     work = cleanup.work_dir_for(cfg.work_root, "G")
     assert done["kind"] == "switch1"
-    assert done["folder"] == str(work / "unpacked")
+    assert done["folder"] == str(cleanup.unpacked_dir(work))
     assert done["input"] == str(work / "input")
     assert done["files"] == ["MP4B.nsp"]
     assert done["emulator"] is True
     assert done["targets"] == {"default": ["ios", "mac"], "nx2apple": ["ios", "mac"]}
     assert sorted(os.listdir(work / "input")) == ["MP4B.nsp"]                # only the game, no emulator files
-    assert os.stat(work / "input/MP4B.nsp").st_ino == os.stat(work / "unpacked/MP4B.nsp").st_ino   # no extra disk
+    assert os.stat(work / "input/MP4B.nsp").st_ino == os.stat(cleanup.unpacked_dir(work) / "MP4B.nsp").st_ino   # no extra disk
     assert got[-1] == {"event": "done", "code": 0}
 
 
@@ -138,6 +149,7 @@ def test_a_failed_unpack_reports_nothing_and_can_be_retried(tmp_path, capsys, mo
     assert code == 1
     assert not any(e["event"] == "unpacked" for e in got)
     assert not (unpacked_dir(cfg) / ".gamemaster-unpacked").exists()
+    assert [e["code"] for e in got if e["event"] == "error"] == ["unpack_failed"]      # said in words, not just an exit code
     run = fake_unpack(SWITCH_REPACK)
     monkeypatch.setattr("gamemaster.cli.run_steps", run)
     assert main(["extract", str(make_repack(tmp_path)), "--name", "G", "--json"], cfg=cfg, **OK) == 0

@@ -108,6 +108,9 @@ def cmd_build(args, cfg, choose=None, **preflight_opts):
     if work is not None and not args.work_dir:
         cleanup.prepare(work)
     code = run_steps(steps, LOG_DIR / f"{name}.log", sink.line)
+    if code != 0 and code != 130 and sink.errors == 0:
+        sink.error("build_stopped", f"the build stopped (exit code {code}); the log has the details: "
+                                    f"{LOG_DIR / (name + '.log')}")
     if code == 0 and work is not None:
         _offer_cleanup(work, cfg, args.cleanup, choose, sink)
     return code
@@ -172,7 +175,7 @@ def cmd_extract(args, cfg, **preflight_opts):
         raise GameMasterError(f"{src} is not a repack (a folder with setup.exe and FreeArc .bin archives)", "not_a_repack")
     name = args.name or src.name
     work = cleanup.work_dir_for(cfg.work_root, name)
-    dest = work / "unpacked"
+    dest = cleanup.unpacked_dir(work)
     reuse = Path(args.reuse).expanduser() if args.reuse else None
     if reuse is not None:
         if not reuse.is_dir():
@@ -219,6 +222,9 @@ def cmd_extract(args, cfg, **preflight_opts):
         dest.mkdir(parents=True)
         code = run_steps(steps, LOG_DIR / f"{name}.log", sink.line)
         if code != 0:
+            if sink.errors == 0:
+                sink.error("unpack_failed", f"the unpack stopped (exit code {code}); the log has the details: "
+                           f"{LOG_DIR / (name + '.log')}")
             return code
         marker.write_text("unpacked by GameMaster\n")
     kind = detect(dest)

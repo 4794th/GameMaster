@@ -217,6 +217,14 @@ final class ErrorCatalogTests: XCTestCase {
         XCTAssertFalse(ErrorCatalog.knownCodes.contains("repack_to_ios"))      // renamed to windows_to_ios
     }
 
+    func testGenericFailuresDoNotBlameXcode() {
+        for code in ["unpack_failed", "build_stopped"] {
+            let f = ErrorCatalog.describe(code: code, message: "")
+            XCTAssertFalse(f.title.contains("Xcode"), code)
+            XCTAssertFalse(f.explanation.contains("Xcode"), code)
+        }
+    }
+
     func testNoXcodeAccountPointsAtXcode() {
         XCTAssertEqual(ErrorCatalog.describe(code: "no_xcode_account", message: "").action, .openXcodeSettings)
     }

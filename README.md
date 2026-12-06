@@ -223,7 +223,7 @@ time). The last line is always `{"event":"done","code":N}`, the exit code.
 | `work_folders` / `cleaned` | sizes of GameMaster's work folders / what `clean` freed |
 
 Error codes: `backend_missing`, `icloud_output`, `low_disk`, `no_metal`, `stale_staging`, `input_unrecognised`,
-`unpack_first`, `not_a_repack`, `unpacked_unknown`, `reuse_missing`, `reuse_unknown`, `reuse_cross_volume`, `reuse_link_failed`, `windows_to_ios`, `target_unavailable`, `missing_keys`, `ios_only_option`, `icon_missing`, `missing_team`,
+`unpack_first`, `not_a_repack`, `unpack_failed`, `build_stopped`, `unpacked_unknown`, `reuse_missing`, `reuse_unknown`, `reuse_cross_volume`, `reuse_link_failed`, `windows_to_ios`, `target_unavailable`, `missing_keys`, `ios_only_option`, `icon_missing`, `missing_team`,
 `needs_install`, `work_dir_unsupported`, `no_xcode_account`, `phone_not_found`, `several_phones`, `build_failed`,
 `install_failed`, `push_failed`, `romfs_missing`, `xcode_project`, `unknown_requirement`, `needs_user`,
 `unknown_work_folder`, `not_ours`, `bad_level`, `interactive_in_json`. Anything else is `error`.

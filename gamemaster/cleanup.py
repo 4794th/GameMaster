@@ -21,6 +21,15 @@ def work_dir_for(root: Path, name: str) -> Path:
     return Path(root) / (re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-") or "game")
 
 
+def unpacked_dir(work: Path) -> Path:
+    """Where a repack is unpacked: <work>/unpacked/<game folder name>.
+
+    The porter names its own temporary work folder after the LAST part of this path. A fixed name such as
+    "unpacked" would make every game share that folder, so one game's finished archives were mistaken for the
+    next game's. The game's own folder name keeps each unpack separate (and resumable)."""
+    return Path(work) / "unpacked" / Path(work).name
+
+
 def prepare(work: Path) -> None:
     work.mkdir(parents=True, exist_ok=True)
     (work / MARKER).write_text("created by GameMaster; `gamemaster clean` may remove this folder\n")

@@ -153,7 +153,7 @@ final class BuildModel: ObservableObject {
         unpackActivity = nil
         unpacking = false
         if code != 0 && unpackError == nil && !(unpackCLI?.wasCancelled ?? false) {
-            unpackError = ErrorCatalog.describe(code: "build_failed", message: "")
+            unpackError = ErrorCatalog.describe(code: "unpack_failed", message: "")
         }
         NSApp.requestUserAttention(.informationalRequest)
     }
@@ -312,7 +312,7 @@ final class BuildModel: ObservableObject {
         } else if code == 0 && lastError == nil {
             outcome = .success
         } else {
-            outcome = .failed(lastError ?? ErrorCatalog.describe(code: "build_failed", message: ""))
+            outcome = .failed(lastError ?? ErrorCatalog.describe(code: "build_stopped", message: ""))
         }
         step = .finished
         NSApp.requestUserAttention(.informationalRequest)

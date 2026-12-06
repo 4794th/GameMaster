@@ -113,6 +113,25 @@ def test_switch1_without_keys_has_a_code(tmp_path, capsys):
     assert [e["code"] for e in events_of(capsys) if e["event"] == "error"] == ["missing_keys"]
 
 
+def test_a_failed_build_without_a_coded_error_gets_a_generic_one(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr("gamemaster.cli.run_steps", lambda steps, log, on_line: 3)
+    code = main(["build", str(windows_game(tmp_path)), "--target", "mac", "--name", "G", "--json"],
+                cfg=make_cfg(tmp_path), **OK)
+    got = events_of(capsys)
+    assert code == 3
+    assert [e["code"] for e in got if e["event"] == "error"] == ["build_stopped"]
+
+
+def test_a_failure_that_already_reported_its_cause_is_not_reported_twice(tmp_path, capsys, monkeypatch):
+    def run(steps, log, on_line):
+        on_line("gamemaster-error: no_xcode_account: add your Apple ID")
+        return 1
+    monkeypatch.setattr("gamemaster.cli.run_steps", run)
+    main(["build", str(windows_game(tmp_path)), "--target", "mac", "--name", "G", "--json"],
+         cfg=make_cfg(tmp_path), **OK)
+    assert [e["code"] for e in events_of(capsys) if e["event"] == "error"] == ["no_xcode_account"]
+
+
 def test_json_never_prompts_about_cleanup(tmp_path, capsys, monkeypatch):
     work = cleanup.work_dir_for(tmp_path / "work", "G")
 

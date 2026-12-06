@@ -133,7 +133,7 @@ struct ErrorCard: View {
                 if let label = error.actionLabel {
                     Button(label) { app.perform(error.action, logName: logName) }
                 }
-                Button("Open the log") { app.openLog(name: logName) }
+                if error.action != .openLog { Button("Open the log") { app.openLog(name: logName) } }   // not twice
             }
         }
         .padding()

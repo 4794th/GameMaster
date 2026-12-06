@@ -101,7 +101,7 @@ def test_extract_reports_the_keys_file_it_found(tmp_path, capsys, monkeypatch):
                         fake_unpack({"MP4B.nsp": b"nsp", "citron.exe": b"MZ", "data/keys/prod.keys": VALID}))
     assert main(["extract", str(make_repack(tmp_path)), "--name", "G", "--json"], cfg=cfg, **OK) == 0
     event = unpacked_event(capsys)
-    unpacked = cleanup.work_dir_for(cfg.work_root, "G") / "unpacked"
+    unpacked = cleanup.unpacked_dir(cleanup.work_dir_for(cfg.work_root, "G"))
     assert event["keys"] == str(unpacked / "data/keys/prod.keys")
     assert "ab" * 16 not in json.dumps(event)                       # the path only, never the contents
 
