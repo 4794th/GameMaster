@@ -1,0 +1,2 @@
+6f548a57c46e8b50a1bddfc1475d98fa91fb485bdfc48dd6330fa6f9a7e3f307  GameMaster-0.1.0.zip
+1277fa921efe81b98cb755acaee44108463f21897e7b7d76da8231b1e68857ac  GameMaster-ui-source-0.1.0.zip
