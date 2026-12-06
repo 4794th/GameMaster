@@ -6,6 +6,11 @@ Pick an input (a Windows game installer or a console dump), pick an output (Mac 
 GameMaster works out what the input is and hands it to the right existing tool. It does **not** reimplement
 any of them: it detects, routes, checks your machine, and keeps a log.
 
+> ### Using the app is the easiest way
+> Download the **GameMaster app** (in the [`RELEASE`](RELEASE) folder), open it, and follow the screens: no Terminal,
+> no commands. It does everything below for you. If you are **more advanced**, you can skip the app and use the
+> [command line](#for-advanced-users-the-command-line) instead; the app is just a friendly window over the same commands.
+
 | You have | Output | GameMaster calls |
 |---|---|---|
 | A **repack**: a folder with `setup.exe` and FreeArc archives (`.bin` / `.arc` / `.0`) | Unpacked first (`gamemaster extract`), then whatever is inside | [mac-game-porter](https://github.com/KarmSakha/mac-game-porter) unpacks it |
@@ -18,9 +23,10 @@ A Windows game cannot be built for iPhone/iPad: iOS cannot run Wine or Game Port
 refuses that combination up front instead of failing an hour in.
 
 > **Status: early, personal-project quality.** The routing, checks and command building are covered by
-> automated tests (`pytest`). End to end, one real build has been run through GameMaster: a Switch 2 `.nup`
-> to an iPhone IPA through NX2Apple. The other paths build their commands correctly but have not all been run
-> through GameMaster yet; see [What has been verified](#what-has-been-verified).
+> automated tests (`pytest` and `swift test`). End to end, real builds have been run for an iPhone: a Switch 2 `.nup`,
+> and a Switch repack unpacked and installed through the app. The Mac outputs and the Windows (Wine) path build
+> their commands correctly but have not been run through GameMaster yet; see
+> [What has been verified](#what-has-been-verified).
 
 ## Legal
 
@@ -58,8 +64,9 @@ shown to you first) and the Brew packages, downloads the Metal Toolchain, and pr
 
 ## The app (no Terminal needed)
 
-Download `GameMaster-<version>.zip` from the [Releases](https://github.com/4794th/GameMaster/releases) page, unzip it
-and drag **GameMaster** to your Applications folder. It needs an Apple silicon Mac with macOS 13 or later.
+**This is the easiest way to use GameMaster.** Download `GameMaster-<version>.zip` from the [`RELEASE`](RELEASE) folder
+(or the [Releases](https://github.com/4794th/GameMaster/releases) page), unzip it and drag **GameMaster** to your
+Applications folder. The source of the app is in [`window/`](window) and in the `RELEASE` folder too. It needs an Apple silicon Mac with macOS 13 or later.
 
 **The first time you open it,** macOS will say it can't verify the app (it is not signed with a paid Apple Developer
 ID, so it is not notarized). Right-click the app, choose **Open**, then **Open** again. You only do this once.
@@ -86,7 +93,12 @@ the result. To build it yourself: `./window/build.sh` (needs Xcode); to test it:
 > The app's logic (events, options, errors, first-run setup) is covered by automated tests, and the first-run setup
 > has been run on an empty account. The screens themselves have not yet been used by a person, so expect rough edges.
 
-## Install the command line
+## For advanced users: the command line
+
+If you are comfortable in Terminal you can skip the app: it does exactly what the commands below do, with `--json`
+for its output. Everything the app can do, the command line can do.
+
+### Install the command line
 
 ```sh
 git clone https://github.com/4794th/GameMaster.git
@@ -253,7 +265,8 @@ See [The app](#the-app-no-terminal-needed). It drives everything above through `
 | Switch 2 `.nup` -> iPhone IPA (NX2Apple) | tested | **yes**, one build |
 | Switch 2 `.nup` -> iPhone, signed by Xcode and installed (`--install`) | tested | **yes**: one run (prepare, Xcode signing with a free Apple ID, install, `--icon`) completed with no errors, the icon showed and the game launched on an iPhone (A20 Pro, free Apple ID) |
 | The app: first-run setup (own Python, checksum-verified `uv`, install of the bundled package) | tested (Swift and Python) | **yes**, on an empty account: it downloaded and verified `uv`, installed Python 3.14, built its environment, ran `gamemaster`, and `setup --fix` cloned a helper tool at its pinned commit |
-| The app: the screens (welcome, setup, wizard, progress, finish, storage) | the logic behind them is tested | **not yet**: nobody has used them, and I could not capture the window to look at it |
+| The app: a Switch repack, unpacked and built for an iPhone | tested | **yes**, one run: Prince of Persia was unpacked from its repack, built and installed on an iPhone through the app, which ended on its "All done" screen. Whether the game then plays well was not assessed here |
+| The app: the screens (welcome, setup, wizard, progress, finish, storage) | the logic behind them is tested | **partly**: the author clicked through setup, unpacking, the build, the finish and storage screens and fixed what was found. It has **not** been tried by a first-time, non-technical user yet |
 | Switch 2 `.nup` -> Mac app (MacNativeGames) | tested | not yet (built directly with `build_app.py`) |
 | Repack -> unpack (`extract`) -> what is inside | tested | **yes, from the unpacked files**: a Switch repack that shipped an emulator was recognised as a Switch game, the emulator was ignored and a clean input folder was made without copying 28 GB. The porter's own unpacking was not re-run |
 | Windows game folder -> Mac app (mac-game-porter, Wine) | tested | not yet |

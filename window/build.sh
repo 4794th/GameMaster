@@ -10,11 +10,16 @@ VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
 SOURCE_VERSION=$(git ls-files -z gamemaster pyproject.toml LICENSE | xargs -0 shasum -a 256 | shasum -a 256 | cut -c1-16)
 
 echo "Building the app ($VERSION, source $SOURCE_VERSION)"
-swift build -c release --package-path window
+# The compiler records the build machine's paths (your home folder and user name) in the program. Rewrite them to a
+# neutral /GameMaster so a published app carries none.
+swift build -c release --package-path window \
+  -Xswiftc -file-prefix-map -Xswiftc "$PWD=/GameMaster" \
+  -Xswiftc -debug-prefix-map -Xswiftc "$PWD=/GameMaster"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/gamemaster-src"
 cp window/.build/release/GameMaster "$APP/Contents/MacOS/GameMaster"
+strip -S -x "$APP/Contents/MacOS/GameMaster"     # no debug records (they hold object-file paths)
 
 # The Python package the app installs from.
 git ls-files -z gamemaster pyproject.toml README.md LICENSE | while IFS= read -r -d '' f; do
@@ -47,6 +52,12 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+
+# Refuse to ship an app that carries the builder's home folder or user name.
+if grep -rqa -e "$HOME" -e "/Users/$USER" "$APP"; then
+  echo "error: the app still contains this machine's home folder ($HOME) or user name; not publishing it" >&2
+  exit 1
+fi
 
 # Ad-hoc signature: free, and enough for the right-click > Open first run (no Apple Developer ID needed).
 codesign --force --deep --sign - "$APP"
