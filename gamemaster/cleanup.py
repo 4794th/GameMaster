@@ -21,6 +21,12 @@ def work_dir_for(root: Path, name: str) -> Path:
     return Path(root) / (re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-") or "game")
 
 
+def friendly_name(name: str) -> str:
+    """A repack folder's name without its trailing "[... Repack]" tag, for use as the app's name."""
+    cleaned = re.sub(r"\s*\[[^\]]*repack[^\]]*\]\s*$", "", name, flags=re.I).strip()
+    return cleaned or name
+
+
 def unpacked_dir(work: Path) -> Path:
     """Where a repack is unpacked: <work>/unpacked/<game folder name>.
 

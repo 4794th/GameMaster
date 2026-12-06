@@ -173,7 +173,7 @@ def cmd_extract(args, cfg, **preflight_opts):
     src = Path(args.input).expanduser()
     if detect(src) != InputKind.REPACK:
         raise GameMasterError(f"{src} is not a repack (a folder with setup.exe and FreeArc .bin archives)", "not_a_repack")
-    name = args.name or src.name
+    name = args.name or cleanup.friendly_name(src.name)
     work = cleanup.work_dir_for(cfg.work_root, name)
     dest = cleanup.unpacked_dir(work)
     reuse = Path(args.reuse).expanduser() if args.reuse else None

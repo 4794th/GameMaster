@@ -103,6 +103,15 @@ def test_listing_shows_only_marked_folders_with_sizes(tmp_path):
     assert cleanup.listing(tmp_path / "missing") == []
 
 
+def test_friendly_name_drops_a_trailing_repack_tag_only():
+    assert cleanup.friendly_name("Metroid Prime 4 - Beyond [FitGirl Repack]") == "Metroid Prime 4 - Beyond"
+    assert cleanup.friendly_name("Some Game [DODI Repack]") == "Some Game"
+    assert cleanup.friendly_name("Some Game [repack]  ") == "Some Game"
+    assert cleanup.friendly_name("Game [Deluxe Edition]") == "Game [Deluxe Edition]"      # not a repack tag
+    assert cleanup.friendly_name("[FitGirl Repack]") == "[FitGirl Repack]"                  # never leave an empty name
+    assert cleanup.friendly_name("plain") == "plain"
+
+
 def test_a_file_with_two_names_is_counted_once(tmp_path):
     # The unpack step links the game file into a second folder: that is one file on disk, not two.
     work = made(tmp_path)

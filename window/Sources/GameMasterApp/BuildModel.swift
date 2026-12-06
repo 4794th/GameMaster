@@ -59,7 +59,7 @@ final class BuildModel: ObservableObject {
 
     // MARK: choosing the game
 
-    var inputName: String { URL(fileURLWithPath: options.input).deletingPathExtension().lastPathComponent }
+    var inputName: String { WorkFolders.friendlyName(URL(fileURLWithPath: options.input).deletingPathExtension().lastPathComponent) }
 
     func choose(_ url: URL) {
         options = BuildOptions(input: url.path)

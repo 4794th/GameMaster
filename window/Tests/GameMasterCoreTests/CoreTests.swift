@@ -231,6 +231,14 @@ final class ErrorCatalogTests: XCTestCase {
 }
 
 final class WorkFolderTests: XCTestCase {
+    func testFriendlyNameMatchesThePythonRule() {
+        XCTAssertEqual(WorkFolders.friendlyName("Metroid Prime 4 - Beyond [FitGirl Repack]"), "Metroid Prime 4 - Beyond")
+        XCTAssertEqual(WorkFolders.friendlyName("Some Game [DODI Repack]"), "Some Game")
+        XCTAssertEqual(WorkFolders.friendlyName("Game [Deluxe Edition]"), "Game [Deluxe Edition]")
+        XCTAssertEqual(WorkFolders.friendlyName("[FitGirl Repack]"), "[FitGirl Repack]")
+        XCTAssertEqual(WorkFolders.friendlyName("plain"), "plain")
+    }
+
     // The same cases as tests/test_cleanup.py, so the app and the CLI can never name a folder differently.
     func testSlugMatchesThePythonRule() {
         XCTAssertEqual(WorkFolders.slug("The Legend: Zelda/OoT"), "The-Legend-Zelda-OoT")

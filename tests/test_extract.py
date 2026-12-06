@@ -123,6 +123,18 @@ def test_the_work_folder_is_marked_so_clean_can_remove_it(tmp_path, monkeypatch)
     assert cleanup.is_ours(cleanup.work_dir_for(cfg.work_root, "G"), cfg.work_root)
 
 
+def test_a_repack_tag_is_dropped_from_the_default_name(tmp_path, capsys, monkeypatch):
+    cfg = make_cfg(tmp_path)
+    monkeypatch.setattr("gamemaster.cli.run_steps", fake_unpack(SWITCH_REPACK))
+    folder = tmp_path / "Prince of Persia - The Lost Crown [FitGirl Repack]"
+    folder.mkdir()
+    (folder / "data.bin").write_bytes(b"x" * 10 + b"ArC\x01")
+    (folder / "setup.exe").write_bytes(b"MZ")
+    main(["extract", str(folder), "--json"], cfg=cfg, **OK)
+    done = next(e for e in events_of(capsys) if e["event"] == "unpacked")
+    assert done["folder"] == str(unpacked_dir(cfg, "Prince of Persia - The Lost Crown"))
+
+
 def test_the_name_defaults_to_the_repack_folder(tmp_path, capsys, monkeypatch):
     cfg = make_cfg(tmp_path)
     monkeypatch.setattr("gamemaster.cli.run_steps", fake_unpack(SWITCH_REPACK))
