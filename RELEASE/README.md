@@ -5,6 +5,7 @@
 | `GameMaster-<version>.zip` | **The app.** This is the easiest way to use GameMaster. |
 | `GameMaster-ui-source-<version>.zip` | The source of the app (and the small Python package it installs), to read, change or build it yourself. |
 | `SHA256SUMS.txt` | Checksums of both files. |
+| `NOTES.md` | The text shown on the GitHub release page. |
 
 ## Use the app
 

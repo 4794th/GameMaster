@@ -35,8 +35,16 @@ jobs:
         with:
           name: GameMaster-app
           path: build/GameMaster-*.zip
-      - name: Publish to the release
+      - name: Publish the committed release files
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" build/GameMaster-*.zip --title "GameMaster $GITHUB_REF_NAME" --generate-notes
+        run: |
+          # The files in RELEASE/ were scanned for personal paths and checksummed before they were committed, so those
+          # exact files are published (not a fresh build): the download matches SHA256SUMS.txt.
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+          test "v$VERSION" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME does not match version $VERSION"; exit 1; }
+          (cd RELEASE && shasum -a 256 -c SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" \
+            "RELEASE/GameMaster-$VERSION.zip" "RELEASE/GameMaster-ui-source-$VERSION.zip" RELEASE/SHA256SUMS.txt \
+            --title "GameMaster $VERSION" --notes-file RELEASE/NOTES.md
