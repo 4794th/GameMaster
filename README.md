@@ -8,7 +8,8 @@ any of them: it detects, routes, checks your machine, and keeps a log.
 
 | You have | Output | GameMaster calls |
 |---|---|---|
-| A Windows game installer made of FreeArc archives (a folder with `setup.exe` and `.bin` / `.arc` / `.0` files) | Mac | [mac-game-porter](https://github.com/KarmSakha/mac-game-porter) (Wine + Apple Game Porting Toolkit) |
+| A **repack**: a folder with `setup.exe` and FreeArc archives (`.bin` / `.arc` / `.0`) | Unpacked first (`gamemaster extract`), then whatever is inside | [mac-game-porter](https://github.com/KarmSakha/mac-game-porter) unpacks it |
+| A Windows game folder (a repack, unpacked, that holds a Windows game) | Mac, run with Wine | [mac-game-porter](https://github.com/KarmSakha/mac-game-porter) (Wine + Apple Game Porting Toolkit) |
 | Nintendo Switch dump (`.nsp`, `.xci`) + your `prod.keys` | Mac, iPhone/iPad | [NX2Apple](https://github.com/LNPANDY/NX2Apple) |
 | Nintendo Switch 2 dump (`.nup`) | Mac (default) | [MacNativeGames](https://github.com/ly05010419/MacNativeGames) |
 | Nintendo Switch 2 dump (`.nup`) with `--engine nx2apple` | Mac, iPhone/iPad | [NX2Apple](https://github.com/LNPANDY/NX2Apple) |
@@ -42,7 +43,7 @@ An **Apple silicon Mac**, and:
 - The three backend repositories, cloned next to each other (default `~/Git/<name>`), and NX2Apple's engine
   (`tools/engine.py sync`, about 80 MB) with its own Python virtual environment.
 - For iPhone/iPad: iOS/iPadOS 26 or later and a device paired with the Mac.
-- Plenty of disk space: at least 8 GB free for a Windows installer, 40 GB or more for Switch builds.
+- Plenty of disk space: at least 8 GB free for a Windows game, 40 GB or more for Switch builds, and about 1.5 times a repack's size to unpack it.
 
 You don't have to set this up by hand:
 
@@ -71,7 +72,8 @@ Then the app walks you through it:
    three helper tools). It fixes what it can with one press, and explains in plain words what only you can do:
    installing Xcode, adding your Apple ID in Xcode, and Homebrew's installer (it asks for your Mac password, so it
    runs in Terminal; the app copies the command for you).
-3. **Build a game**: drop in a Windows installer folder or a Switch dump, choose Mac or iPhone, choose options, check the
+3. **Build a game**: drop in a repack, a Windows game folder or a Switch dump. A repack is unpacked first (GameMaster tells you
+   what was inside, for example a Switch game, and ignores any emulator that came with it). Then choose Mac or iPhone, choose options, check the
    summary (including disk space), press Start. Progress shows stage by stage; Cancel stops it cleanly.
 4. **When it finishes**: Show in Finder (or "installed on your iPhone"), and the choice to keep the work files or clear
    them. **Storage** lists what GameMaster's files take and clears them on request.
@@ -102,8 +104,6 @@ nx2apple_repo = "~/Git/NX2Apple"
 mng_repo      = "~/Git/MacNativeGames"
 mng_python    = "python3.15"          # the Python MacNativeGames' build_app.py is run with
 default_out   = "~/Applications"
-nxb           = "nxb"                 # NX2Apple's nxkit builder (for Mac builds via nxkit)
-nxkit_host    = ""                    # value for NXB_NXKIT_HOST, if you use nxb
 work_root     = "~/Library/Caches/GameMaster/work"
 ```
 
@@ -112,7 +112,8 @@ work_root     = "~/Library/Caches/GameMaster/work"
 ## Use
 
 ```sh
-gamemaster detect <input>                       # what is this? repack | switch1 | switch2 | unknown
+gamemaster detect <input>                       # what is this? repack | windows | switch1 | switch2 | unknown
+gamemaster extract <repack> [--name "Game"]    # unpack a repack, then say what is inside (build that next)
 gamemaster build  <input> --target mac|ios [--name "Game"] [--out DIR] [--keys prod.keys] \
                           [--engine mng|nx2apple] [--romfs separate] [--shader-files] \
                           [--icon FILE] [--fallback-icon FILE] \
@@ -126,7 +127,11 @@ gamemaster setup  [--install] [--yes]           # see Requirements
 Always try `--dry-run` first: it prints the exact command that would run and starts nothing.
 
 ```sh
-# a Windows installer folder, to a Mac app
+# a repack: unpack it, then build what it reports (here a Switch game inside it)
+gamemaster extract ~/Downloads/some-repack --name "Some Game"
+# ... it prints the folder to build; use that folder as the input below
+
+# a Windows game folder, to a Mac app (run with Wine)
 gamemaster build ~/Downloads/some-game --target mac --name "Some Game"
 
 # a Switch 2 .nup, to an iPhone IPA
@@ -204,6 +209,7 @@ time). The last line is always `{"event":"done","code":N}`, the exit code.
 | `error` | `code`, `message`: a problem the user can fix (see below) |
 | `plan` | `steps`: the `argv` and `cwd` of each step (`build --dry-run`) |
 | `detect` | `kind`, `targets` per engine |
+| `unpacked` | `folder`, `kind`, `input`, `files`, `emulator`, `targets` (`gamemaster extract`) |
 | `doctor` | `problems`: list of `{code, message}` |
 | `requirement` | `id`, `name`, `ok`, `detail`, `hint`, `fixable`, `optional` (`setup`; `setup --fix <id>` runs one fix) |
 | `devices` | `devices`: `udid`, `name`, `model`, `os`, `connected`, `paired` for each iPhone/iPad (`gamemaster devices`) |
@@ -213,7 +219,7 @@ time). The last line is always `{"event":"done","code":N}`, the exit code.
 | `work_folders` / `cleaned` | sizes of GameMaster's work folders / what `clean` freed |
 
 Error codes: `backend_missing`, `icloud_output`, `low_disk`, `no_metal`, `stale_staging`, `input_unrecognised`,
-`repack_to_ios`, `target_unavailable`, `missing_keys`, `ios_only_option`, `icon_missing`, `missing_team`,
+`unpack_first`, `not_a_repack`, `unpacked_unknown`, `windows_to_ios`, `target_unavailable`, `missing_keys`, `ios_only_option`, `icon_missing`, `missing_team`,
 `needs_install`, `work_dir_unsupported`, `no_xcode_account`, `phone_not_found`, `several_phones`, `build_failed`,
 `install_failed`, `push_failed`, `romfs_missing`, `xcode_project`, `unknown_requirement`, `needs_user`,
 `unknown_work_folder`, `not_ours`, `bad_level`, `interactive_in_json`. Anything else is `error`.
@@ -227,7 +233,7 @@ See [The app](#the-app-no-terminal-needed). It drives everything above through `
 - **iCloud folders.** Output under `~/Desktop`, `~/Documents` or iCloud Drive is refused: iCloud attaches Finder
   metadata to the app bundle, which breaks `codesign --verify --strict` at the very end of a long build. The default
   output is `~/Applications`.
-- **Wrong combinations**, such as a Windows installer to iPhone/iPad, or a Switch 1 dump without `--keys`.
+- **Wrong combinations**, such as a Windows game to iPhone/iPad, building a repack that has not been unpacked, or a Switch 1 dump without `--keys`.
 - **Missing tools**, such as the Metal toolchain, found before the build instead of an hour into it.
 - **A busy shell.** NX2Apple's script runs its own steps with `python3` from `PATH`; GameMaster puts NX2Apple's
   virtual environment first so another project's active venv doesn't leak in.
@@ -244,9 +250,10 @@ See [The app](#the-app-no-terminal-needed). It drives everything above through `
 | The app: first-run setup (own Python, checksum-verified `uv`, install of the bundled package) | tested (Swift and Python) | **yes**, on an empty account: it downloaded and verified `uv`, installed Python 3.14, built its environment, ran `gamemaster`, and `setup --fix` cloned a helper tool at its pinned commit |
 | The app: the screens (welcome, setup, wizard, progress, finish, storage) | the logic behind them is tested | **not yet**: nobody has used them, and I could not capture the window to look at it |
 | Switch 2 `.nup` -> Mac app (MacNativeGames) | tested | not yet (built directly with `build_app.py`) |
-| Windows installer -> Mac app (mac-game-porter) | tested | not yet |
+| Repack -> unpack (`extract`) -> what is inside | tested | **yes, from the unpacked files**: a Switch repack that shipped an emulator was recognised as a Switch game, the emulator was ignored and a clean input folder was made without copying 28 GB. The porter's own unpacking was not re-run |
+| Windows game folder -> Mac app (mac-game-porter, Wine) | tested | not yet |
 | Switch 1 -> Mac / iPhone (NX2Apple) | tested | not yet |
-| Switch -> Mac through NX2Apple's `nxb` | tested | not yet; the `nxb` flags come from NX2Apple's docs and are unverified |
+| Switch -> Mac through NX2Apple's `--platform mac-app` | tested | not yet; the mode is documented by NX2Apple but has not been run through GameMaster |
 
 Each backend is pinned to the commit it was tested against in
 [`gamemaster/backends.toml`](gamemaster/backends.toml). `gamemaster setup` warns if yours differs but never changes it.
@@ -262,7 +269,8 @@ Each backend is pinned to the commit it was tested against in
 | `Xcode has no Apple ID to sign with` | Xcode > Settings > Accounts > add your Apple ID, then rerun (`--install`) |
 | `found 0 connected iPhones; pass --device` | Plug in and unlock the phone, `brew install libimobiledevice`, or pass `--device <UDID>` |
 | App closes at start-up, `log.txt` says `increased-memory-limit` | The app was re-signed by a tool that dropped the entitlement: use `--install` |
-| `input not recognised` | The folder must hold exactly one kind of input: a `setup.exe` plus FreeArc archives, or `.nsp`/`.xci`, or a `.nup` |
+| `input not recognised` | The folder must hold exactly one kind of input: a repack (`setup.exe` plus FreeArc archives), a Switch file (`.nsp`/`.xci`, or `.nup`), or a Windows game with an `.exe` |
+| `a repack has to be unpacked first` | Run `gamemaster extract <repack> --name "Game"`, then build the folder it reports |
 | `... a leftover staging folder` | Delete the named `.app.ready` folder yourself and rerun |
 
 ## Development

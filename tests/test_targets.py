@@ -5,13 +5,23 @@ from gamemaster.errors import GameMasterError
 from gamemaster.targets import Target, allowed_targets, check_target
 
 
-def test_repack_allows_only_mac():
-    assert allowed_targets(InputKind.REPACK) == {Target.MAC}
+def test_a_repack_is_only_a_container_and_must_be_unpacked_first():
+    assert allowed_targets(InputKind.REPACK) == set()
+    for target in (Target.MAC, Target.IOS):
+        with pytest.raises(GameMasterError, match="unpack") as e:
+            check_target(InputKind.REPACK, target)
+        assert e.value.code == "unpack_first"
 
 
-def test_repack_ios_error_names_wine():
-    with pytest.raises(GameMasterError, match="Wine"):
-        check_target(InputKind.REPACK, Target.IOS)
+def test_windows_game_allows_only_mac():
+    assert allowed_targets(InputKind.WINDOWS) == {Target.MAC}
+    assert allowed_targets(InputKind.WINDOWS, "nx2apple") == {Target.MAC}
+
+
+def test_windows_game_ios_error_names_wine():
+    with pytest.raises(GameMasterError, match="Wine") as e:
+        check_target(InputKind.WINDOWS, Target.IOS)
+    assert e.value.code == "windows_to_ios"
 
 
 def test_switch1_allows_both():

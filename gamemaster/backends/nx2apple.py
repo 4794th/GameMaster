@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import Config
+from ..detect import InputKind, detect
 from ..errors import GameMasterError
 from ..targets import Target
 from .base import Step
@@ -30,23 +31,29 @@ class Nx2AppleBackend:
              install: InstallRequest | None = None, icon: Path | None = None,
              fallback_icon: Path | None = None, work_dir: Path | None = None) -> list[Step]:
         src = Path(src)
-        needs_keys = src.suffix.lower() != ".nup"          # Switch 2 dumps need no prod.keys
+        # Switch 2 dumps (a .nup, or a folder holding one) need no prod.keys
+        needs_keys = not (src.suffix.lower() == ".nup" or (src.is_dir() and detect(src) == InputKind.SWITCH2))
         if needs_keys and keys is None:
             raise GameMasterError("Switch 1 input needs your prod.keys: pass --keys <file>", "missing_keys")
         key_args = ["-k", str(keys)] if needs_keys else []
         repo = self.cfg.nx2apple_repo
+        venv = Path(repo) / ".venv"                                  # has the pip packages BUILDING.md installs
+        venv_python = venv / "bin/python"
+        python = str(venv_python) if venv_python.exists() else "python3"
+        # The script runs its own steps through `python3` from PATH, so a Python venv active in the
+        # caller's shell (e.g. another project's) would be picked instead: put NX2Apple's first.
+        env = ({"PATH": f"{venv / 'bin'}:{os.environ.get('PATH', '')}", "VIRTUAL_ENV": str(venv)}
+               if venv_python.exists() else {})
+        work_args = ["--work-dir", str(work_dir)] if work_dir else []
+        if target == Target.MAC:
+            # NX2Apple's own, documented Mac mode: a self-contained, double-clickable app of the game.
+            app = Path(out) / f"{name}.app"
+            return [Step([python, "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args,
+                          "--app-name", name, "--platform", "mac-app", *work_args, "-o", str(app)], repo, env)]
         if target == Target.IOS:
-            venv = Path(repo) / ".venv"                              # has the pip packages BUILDING.md installs
-            venv_python = venv / "bin/python"
-            python = str(venv_python) if venv_python.exists() else "python3"
-            # The script runs its own steps through `python3` from PATH, so a Python venv active in the
-            # caller's shell (e.g. another project's) would be picked instead: put NX2Apple's first.
-            env = ({"PATH": f"{venv / 'bin'}:{os.environ.get('PATH', '')}", "VIRTUAL_ENV": str(venv)}
-                   if venv_python.exists() else {})
             # --icon always wins; --fallback-icon only when the game carries none (a NUP or dump may not)
             icon_args = ([*("--icon", str(icon))] if icon else []) + \
                         ([*("--fallback-icon", str(fallback_icon))] if fallback_icon else [])
-            work_args = ["--work-dir", str(work_dir)] if work_dir else []
             if install:
                 if not work_dir:
                     raise GameMasterError("--install needs a work folder (the Xcode project and its build live there)")
@@ -71,9 +78,4 @@ class Nx2AppleBackend:
                 romfs_args.append("--shader-files")
             return [Step([python, "engine/scripts/build_ipa_from_nsp.py", str(src), *key_args,
                           "--app-name", name, *romfs_args, *icon_args, *work_args, "-o", str(ipa)], repo, env)]
-        app = Path(out) / f"{name}.app"
-        work = Path.home() / "Library/Caches/NX2Apple/nxkit" / name
-        argv = [self.cfg.nxb, "build", str(src), *key_args, "--platform", "mac",
-                "-o", str(app), "--work-dir", str(work), "--progress", "json"]
-        env = {"NXB_NXKIT_HOST": self.cfg.nxkit_host} if self.cfg.nxkit_host else {}
-        return [Step(argv, repo, env)]
+        raise GameMasterError(f"NX2Apple cannot build for {target}", "target_unavailable")

@@ -52,6 +52,16 @@ public struct PlanStep: Equatable {
     public var cwd: String
 }
 
+/// What `gamemaster extract` found inside an unpacked repack.
+public struct Unpacked: Equatable {
+    public var folder: String                 // where it was unpacked
+    public var kind: String                   // switch1, switch2 or windows
+    public var input: String                  // what to build: a clean folder (Switch) or the unpacked folder (Windows)
+    public var files: [String]                // the Switch game files found
+    public var emulator: Bool                 // the repack also shipped an emulator, which is ignored
+    public var targets: [String: [String]]
+}
+
 public struct DiskInfo: Equatable {
     public var path: String
     public var freeBytes: Int64
@@ -72,6 +82,7 @@ public enum GMEvent: Equatable {
     case devices([Device])
     case teams([Team])
     case disk(DiskInfo)
+    case unpacked(Unpacked)
     case cleanup(choice: String, freedBytes: Int64)
     case workFolders(root: String, totalBytes: Int64, folders: [WorkFolder])
     case cleaned(freedBytes: Int64, folders: Int, dryRun: Bool)
@@ -115,6 +126,10 @@ public enum GMEvent: Equatable {
         case "disk":
             return .disk(DiskInfo(path: str("path"), freeBytes: int64("free_bytes"), totalBytes: int64("total_bytes"),
                                   workRoot: str("work_root"), workBytes: int64("work_bytes")))
+        case "unpacked":
+            return .unpacked(Unpacked(folder: str("folder"), kind: str("kind"), input: str("input"),
+                                      files: obj["files"] as? [String] ?? [], emulator: bool("emulator"),
+                                      targets: obj["targets"] as? [String: [String]] ?? [:]))
         case "cleanup":
             return .cleanup(choice: str("choice"), freedBytes: int64("freed_bytes"))
         case "work_folders":

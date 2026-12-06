@@ -37,6 +37,13 @@ def repack(tmp_path):
     return folder
 
 
+def windows_game(tmp_path):
+    folder = tmp_path / "my game"
+    folder.mkdir()
+    (folder / "game.exe").write_bytes(b"MZ")
+    return folder
+
+
 def test_detect_json_gives_the_kind_and_the_valid_targets(tmp_path, capsys):
     assert main(["detect", str(nup(tmp_path)), "--json"], cfg=make_cfg(tmp_path)) == 0
     got = events_of(capsys)
@@ -52,7 +59,7 @@ def test_detect_json_for_an_unknown_input_has_no_targets(tmp_path, capsys):
 
 
 def test_build_dry_run_json_lists_the_steps(tmp_path, capsys):
-    code = main(["build", str(repack(tmp_path)), "--target", "mac", "--name", "G", "--dry-run", "--json"],
+    code = main(["build", str(windows_game(tmp_path)), "--target", "mac", "--name", "G", "--dry-run", "--json"],
                 cfg=make_cfg(tmp_path), **OK)
     got = events_of(capsys)
     assert code == 0
@@ -66,7 +73,7 @@ def test_build_json_streams_lines_and_stages(tmp_path, capsys, monkeypatch):
         on_line("plain line")
         return 0
     monkeypatch.setattr("gamemaster.cli.run_steps", fake_run)
-    code = main(["build", str(repack(tmp_path)), "--target", "mac", "--name", "G", "--json"],
+    code = main(["build", str(windows_game(tmp_path)), "--target", "mac", "--name", "G", "--json"],
                 cfg=make_cfg(tmp_path), **OK)
     got = events_of(capsys)
     assert code == 0
@@ -76,7 +83,7 @@ def test_build_json_streams_lines_and_stages(tmp_path, capsys, monkeypatch):
 
 def test_build_json_preflight_problem_has_a_code(tmp_path, capsys):
     home = tmp_path / "home"
-    code = main(["build", str(repack(tmp_path)), "--target", "mac", "--out", str(home / "Desktop"), "--json"],
+    code = main(["build", str(windows_game(tmp_path)), "--target", "mac", "--out", str(home / "Desktop"), "--json"],
                 cfg=make_cfg(tmp_path), home=home, **OK)
     got = events_of(capsys)
     assert code == 2
@@ -85,13 +92,13 @@ def test_build_json_preflight_problem_has_a_code(tmp_path, capsys):
 
 
 @pytest.mark.parametrize("extra, code_name", [
-    (["--target", "ios"], "repack_to_ios"),
+    (["--target", "ios"], "windows_to_ios"),
     (["--target", "mac", "--romfs", "separate"], "ios_only_option"),
     (["--target", "mac", "--install"], "ios_only_option"),
     (["--target", "ios", "--engine", "nx2apple", "--install"], "missing_team"),
 ])
 def test_user_fixable_errors_carry_codes(tmp_path, capsys, extra, code_name):
-    src = repack(tmp_path) if code_name == "repack_to_ios" else nup(tmp_path)
+    src = windows_game(tmp_path) if code_name == "windows_to_ios" else nup(tmp_path)
     code = main(["build", str(src), *extra, "--dry-run", "--json"], cfg=make_cfg(tmp_path), **OK)
     got = events_of(capsys)
     assert code == 2

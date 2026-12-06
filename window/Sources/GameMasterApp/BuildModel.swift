@@ -6,7 +6,7 @@ import GameMasterCore
 /// collects the choices, runs `gamemaster build --json` and turns its events into something to show.
 @MainActor
 final class BuildModel: ObservableObject {
-    enum Step { case choose, options, review, running, finished }
+    enum Step { case choose, unpack, options, review, running, finished }
     enum Outcome: Equatable {
         case success
         case cancelled
@@ -27,6 +27,14 @@ final class BuildModel: ObservableObject {
     @Published var teams: [Team] = []
     @Published var loadingPhone = false
     @Published var phoneChecked = false
+
+    // A repack is unpacked first; what is inside decides what can be built
+    @Published var unpacking = false
+    @Published var unpackLog: [String] = []
+    @Published var unpackError: FriendlyError?
+    @Published var unpacked: Unpacked?
+    private var unpackCLI: CLIRunner?
+    private var unpackActivity: NSObjectProtocol?
 
     // Review
     @Published var disk: DiskInfo?
@@ -76,16 +84,82 @@ final class BuildModel: ObservableObject {
         return GameMasterCore.Target.allCases.filter { all.contains($0.rawValue) }
     }
 
-    var recognised: Bool { kind != nil && kind != "unknown" && !allowedTargets.isEmpty }
+    var isRepack: Bool { kind == "repack" }
+    var recognised: Bool { isRepack || (kind != nil && kind != "unknown" && !allowedTargets.isEmpty) }
 
     var kindDescription: String {
         switch kind {
-        case "repack": return "A Windows game installer (repack)"
+        case "repack": return "A repack: a compressed game package. GameMaster unpacks it first, then you choose what to make from what is inside"
+        case "windows": return "A Windows game"
         case "switch1": return "A Nintendo Switch game dump"
         case "switch2": return "A Nintendo Switch 2 game file"
         case "unknown": return "GameMaster can't tell what this is"
         default: return ""
         }
+    }
+
+    // MARK: unpacking a repack
+
+    /// Unpack the repack into GameMaster's work folder. When it is done, `unpacked` says what is inside.
+    func startUnpack() {
+        guard let runtime = app.runtime, !unpacking else { return }
+        let source = options.input
+        unpackError = nil
+        unpackLog = []
+        unpacked = nil
+        unpacking = true
+        step = .unpack
+        unpackActivity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .userInitiated],
+                                                               reason: "GameMaster is unpacking a repack")
+        let runner = CLIRunner(runtime: runtime)
+        unpackCLI = runner
+        do {
+            try runner.start(Commands.extract(input: source, name: displayName.trimmingCharacters(in: .whitespaces)),
+                             onEvent: { [weak self] event in BuildModel.onMain { self?.handleUnpack(event) } },
+                             onExit: { [weak self] code in BuildModel.onMain { self?.finishUnpack(code: code) } })
+        } catch {
+            unpackError = FriendlyError(title: "Could not start GameMaster", explanation: error.localizedDescription,
+                                        actionLabel: nil, action: .none)
+            finishUnpack(code: 127)
+        }
+    }
+
+    private func handleUnpack(_ event: GMEvent) {
+        switch event {
+        case .line(let text):
+            unpackLog.append(text)
+            if unpackLog.count > 3000 { unpackLog.removeFirst(500) }
+        case .error(let code, let message): unpackError = ErrorCatalog.describe(code: code, message: message)
+        case .unpacked(let u): unpacked = u
+        default: break
+        }
+    }
+
+    private func finishUnpack(code: Int32) {
+        if let unpackActivity { ProcessInfo.processInfo.endActivity(unpackActivity) }
+        unpackActivity = nil
+        unpacking = false
+        if code != 0 && unpackError == nil && !(unpackCLI?.wasCancelled ?? false) {
+            unpackError = ErrorCatalog.describe(code: "build_failed", message: "")
+        }
+        NSApp.requestUserAttention(.informationalRequest)
+    }
+
+    func cancelUnpack() { unpackCLI?.cancel() }
+
+    /// After a good unpack: carry on with what was found (the game file or folder to build, and the outputs it allows).
+    func continueAfterUnpack() {
+        guard let u = unpacked else { return }
+        options.input = u.input
+        kind = u.kind
+        targets = u.targets
+        if !allowedTargets.contains(options.target), let first = allowedTargets.first { options.target = first }
+        step = .options
+    }
+
+    /// Delivery in order: the main queue is first-in, first-out, so the last event always comes before the exit.
+    static func onMain(_ work: @escaping @MainActor () -> Void) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
     }
 
     var needsKeys: Bool { kind == "switch1" }
@@ -154,6 +228,7 @@ final class BuildModel: ObservableObject {
     var estimate: (needGB: Int, text: String) {
         switch kind {
         case "repack": return (15, "A repack needs roughly 15 GB of free space while it builds.")
+        case "windows": return (15, "A Windows game needs roughly 15 GB of free space while it is wrapped.")
         case "switch1", "switch2": return (100, "A Switch game can use 50 to 100 GB while it builds. You can clear most of it afterwards.")
         default: return (0, "")
         }
@@ -186,8 +261,8 @@ final class BuildModel: ObservableObject {
         cli = runner
         do {
             try runner.start(o.arguments(),
-                             onEvent: { [weak self] event in Task { @MainActor in self?.handle(event) } },
-                             onExit: { [weak self] code in Task { @MainActor in self?.finish(code: code, name: o.name ?? "") } })
+                             onEvent: { [weak self] event in BuildModel.onMain { self?.handle(event) } },
+                             onExit: { [weak self] code in BuildModel.onMain { self?.finish(code: code, name: o.name ?? "") } })
         } catch {
             lastError = FriendlyError(title: "Could not start GameMaster", explanation: error.localizedDescription,
                                       actionLabel: nil, action: .none)
@@ -281,6 +356,10 @@ final class BuildModel: ObservableObject {
         workFolder = nil
         cleanupMessage = nil
         disk = nil
+        unpacked = nil
+        unpackError = nil
+        unpackLog = []
+        unpacking = false
     }
 
     func backToOptions() { step = .options }

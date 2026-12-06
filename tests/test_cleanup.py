@@ -103,6 +103,16 @@ def test_listing_shows_only_marked_folders_with_sizes(tmp_path):
     assert cleanup.listing(tmp_path / "missing") == []
 
 
+def test_a_file_with_two_names_is_counted_once(tmp_path):
+    # The unpack step links the game file into a second folder: that is one file on disk, not two.
+    work = made(tmp_path)
+    fill(work / "unpacked/game.nsp", 1000)
+    (work / "input").mkdir()
+    os.link(work / "unpacked/game.nsp", work / "input/game.nsp")
+    assert 1000 <= cleanup.folder_size(work) < 1500
+    assert cleanup.clean(work, tmp_path, "all", dry_run=True) < 1500
+
+
 def test_cheap_size_counts_only_the_cheap_folders(tmp_path):
     work = made(tmp_path)
     fill(work / "xcode-derived-data/a", 100)

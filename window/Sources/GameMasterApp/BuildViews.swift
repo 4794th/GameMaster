@@ -25,6 +25,7 @@ struct BuildFlow: View {
                 }
                 switch model.step {
                 case .choose: ChooseStep(model: model)
+                case .unpack: UnpackStep(model: model)
                 case .options: OptionsStep(model: model)
                 case .review: ReviewStep(model: model)
                 case .running: RunningStep(model: model)
@@ -89,9 +90,73 @@ struct ChooseStep: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
         }
+        if model.isRepack {
+            GroupBox("Unpack first") {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Name for this game", text: $model.displayName).textFieldStyle(.roundedBorder)
+                    Text("Unpacking takes a while and needs about one and a half times the repack's size in free space. When it finishes, GameMaster tells you what is inside and what you can make from it: a Mac app, an iPhone app, or a Windows game wrapped for the Mac.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.padding(6)
+            }
+        }
         HStack {
             Spacer()
-            Button("Continue") { model.step = .options }.keyboardShortcut(.defaultAction).disabled(!model.recognised)
+            if model.isRepack {
+                Button("Unpack it") { model.startUnpack() }.keyboardShortcut(.defaultAction)
+                    .disabled(model.displayName.trimmingCharacters(in: .whitespaces).isEmpty)
+            } else {
+                Button("Continue") { model.step = .options }.keyboardShortcut(.defaultAction).disabled(!model.recognised)
+            }
+        }
+    }
+}
+
+// MARK: 1b. unpack a repack
+
+struct UnpackStep: View {
+    @ObservedObject var model: BuildModel
+    @EnvironmentObject var app: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Unpacking \(model.displayName)").font(.largeTitle.bold())
+            if model.unpacking {
+                ProgressView("Unpacking… this can take a long time")
+                Label("You can leave this window. GameMaster keeps your Mac awake and tells you when it is done.", systemImage: "clock")
+                    .foregroundStyle(.secondary)
+                DisclosureGroup("Details") { LogView(lines: model.unpackLog) }
+                HStack { Spacer(); Button("Cancel", role: .destructive) { model.cancelUnpack() } }
+            } else if let u = model.unpacked {
+                found(u)
+            } else if let error = model.unpackError {
+                ErrorCard(error: error, logName: model.logName)
+                HStack { Button("Try again") { model.startUnpack() }; Button("Start over") { model.reset() } }
+            } else {
+                Text("Unpacking was cancelled. Nothing is lost: starting it again picks up where it stopped.").foregroundStyle(.secondary)
+                HStack { Button("Unpack again") { model.startUnpack() }; Button("Start over") { model.reset() } }
+            }
+        }
+    }
+
+    @ViewBuilder private func found(_ u: Unpacked) -> some View {
+        Label("Unpacked", systemImage: "checkmark.seal.fill").font(.title2.bold()).foregroundStyle(.green)
+        GroupBox("What is inside") {
+            VStack(alignment: .leading, spacing: 6) {
+                switch u.kind {
+                case "switch1": Text("A Nintendo Switch game: \(u.files.joined(separator: ", ")). It can become a Mac app or an iPhone app.")
+                case "switch2": Text("A Nintendo Switch 2 game: \(u.files.joined(separator: ", ")). It can become a Mac app or an iPhone app.")
+                default: Text("A Windows game. It will be wrapped with Wine so it runs on your Mac (this is not a native port, so results vary).")
+                }
+                if u.emulator {
+                    Label("The repack also contains an emulator. GameMaster ignores it: it builds the game itself, not the emulator.",
+                          systemImage: "info.circle").foregroundStyle(.secondary)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
+        }
+        HStack {
+            Button("Start over") { model.reset() }
+            Spacer()
+            Button("Continue") { model.continueAfterUnpack() }.keyboardShortcut(.defaultAction)
         }
     }
 }
@@ -113,7 +178,9 @@ struct OptionsStep: View {
                             ForEach(model.allowedTargets, id: \.self) { Text($0 == .mac ? "Mac" : "iPhone / iPad").tag($0) }
                         }.pickerStyle(.segmented)
                     } else {
-                        Text("This game can be built for the Mac.").foregroundStyle(.secondary)
+                        Text(model.kind == "windows"
+                             ? "A Windows game becomes a Mac app that runs it with Wine."
+                             : "This game can be built for the Mac.").foregroundStyle(.secondary)
                     }
                     if model.needsKeys { keysRow }
                     outputRow

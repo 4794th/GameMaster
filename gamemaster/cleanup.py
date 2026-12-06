@@ -34,15 +34,21 @@ def is_ours(work: Path, root: Path) -> bool:
 
 
 def folder_size(path: Path) -> int:
+    """Bytes on disk under `path`. A file with several names (hard links) counts once."""
     path = Path(path)
     if path.is_symlink():
         return 0
     if path.is_file():
         return path.stat().st_size
     total = 0
+    seen = set()
     for item in path.rglob("*"):
         if item.is_file() and not item.is_symlink():
-            total += item.stat().st_size
+            info = item.stat()
+            if (info.st_dev, info.st_ino) in seen:
+                continue
+            seen.add((info.st_dev, info.st_ino))
+            total += info.st_size
     return total
 
 

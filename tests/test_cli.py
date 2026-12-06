@@ -24,6 +24,13 @@ def make_repack(tmp_path):
     return folder
 
 
+def make_windows_game(tmp_path):
+    folder = tmp_path / "my game"
+    folder.mkdir()
+    (folder / "game.exe").write_bytes(b"MZ")
+    return folder
+
+
 def test_detect_prints_kind(tmp_path, capsys):
     assert main(["detect", str(make_repack(tmp_path))], cfg=make_cfg(tmp_path)) == 0
     assert capsys.readouterr().out.strip() == "repack"
@@ -31,7 +38,7 @@ def test_detect_prints_kind(tmp_path, capsys):
 
 def test_build_dry_run_prints_porter_argv(tmp_path, capsys):
     cfg = make_cfg(tmp_path)
-    src = make_repack(tmp_path)
+    src = make_windows_game(tmp_path)
     code = main(["build", str(src), "--target", "mac", "--name", "Test Game", "--dry-run"], cfg=cfg, **OK)
     assert code == 0
     out = capsys.readouterr().out
@@ -133,11 +140,17 @@ def test_build_romfs_separate_is_ios_only(tmp_path, capsys):
     assert "--romfs" in capsys.readouterr().err
 
 
-def test_build_repack_ios_exit_2(tmp_path, capsys):
-    code = main(["build", str(make_repack(tmp_path)), "--target", "ios", "--dry-run"],
+def test_build_windows_game_ios_exit_2(tmp_path, capsys):
+    code = main(["build", str(make_windows_game(tmp_path)), "--target", "ios", "--dry-run"],
                 cfg=make_cfg(tmp_path), **OK)
     assert code == 2
     assert "Wine" in capsys.readouterr().err
+
+
+def test_build_repack_asks_to_unpack_first(tmp_path, capsys):
+    code = main(["build", str(make_repack(tmp_path)), "--target", "mac", "--dry-run"], cfg=make_cfg(tmp_path), **OK)
+    assert code == 2
+    assert "gamemaster extract" in capsys.readouterr().err
 
 
 def test_build_switch1_without_keys_exit_2(tmp_path, capsys):
@@ -150,7 +163,7 @@ def test_build_switch1_without_keys_exit_2(tmp_path, capsys):
 
 def test_build_icloud_out_refused(tmp_path, capsys):
     home = tmp_path / "home"
-    code = main(["build", str(make_repack(tmp_path)), "--target", "mac",
+    code = main(["build", str(make_windows_game(tmp_path)), "--target", "mac",
                  "--out", str(home / "Desktop"), "--dry-run"],
                 cfg=make_cfg(tmp_path), home=home, **OK)
     assert code == 2

@@ -1,6 +1,8 @@
 """gamemaster detect | build | doctor | setup | clean   (add --json for events a front end can read, see events.py)"""
 import argparse
+import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -10,7 +12,7 @@ from .backends.mng import MngBackend
 from .backends.nx2apple import InstallRequest, Nx2AppleBackend
 from .backends.porter import PorterBackend
 from .config import Config, load_config
-from .detect import InputKind, detect
+from .detect import InputKind, console_files, detect
 from .errors import GameMasterError
 from .events import Sink
 from .preflight import Problem, preflight
@@ -21,8 +23,12 @@ from .targets import Target, allowed_targets, check_target
 LOG_DIR = Path.home() / "Library/Logs/GameMaster"
 
 
+EMULATORS = {"citron", "yuzu", "suyu", "sudachi", "torzu", "eden", "ryujinx", "ryubing", "skyline", "cemu"}
+UNPACKED_MARKER = ".gamemaster-unpacked"
+
+
 def _backend(kind: InputKind, engine: str, cfg: Config):
-    if kind == InputKind.REPACK:
+    if kind == InputKind.WINDOWS:
         return PorterBackend(cfg)
     if kind == InputKind.SWITCH1 or engine == "nx2apple":
         return Nx2AppleBackend(cfg)
@@ -33,10 +39,12 @@ def cmd_detect(args, cfg, **_):
     sink = Sink(args.json)
     kind = detect(Path(args.input))
     sink.text(kind.value)
-    sink.event("detect", kind=kind.value,
-               targets={engine: sorted(t.value for t in allowed_targets(kind, engine))
-                        for engine in ("default", "nx2apple")})
+    sink.event("detect", kind=kind.value, targets=_targets_for(kind))
     return 0
+
+
+def _targets_for(kind: InputKind) -> dict:
+    return {engine: sorted(t.value for t in allowed_targets(kind, engine)) for engine in ("default", "nx2apple")}
 
 
 def cmd_build(args, cfg, choose=None, **preflight_opts):
@@ -78,13 +86,13 @@ def cmd_build(args, cfg, choose=None, **preflight_opts):
         extra["shader_files"] = True
     backend = _backend(kind, args.engine, cfg)
     work = None
-    if isinstance(backend, Nx2AppleBackend) and target == Target.IOS:
+    if isinstance(backend, Nx2AppleBackend):
         # NX2Apple keeps the extracted game, shaders and Xcode output (tens of GB) in a work folder; by default it
         # would sit beside the input (Downloads). Keep it in one place we can list and clean.
         work = Path(args.work_dir).expanduser() if args.work_dir else cleanup.work_dir_for(cfg.work_root, name)
         extra["work_dir"] = work
     elif args.work_dir:
-        raise GameMasterError("--work-dir only applies to iPhone builds through NX2Apple", "work_dir_unsupported")
+        raise GameMasterError("--work-dir only applies to builds through NX2Apple (Switch games)", "work_dir_unsupported")
     steps = backend.plan(src, target, out, name, keys, **extra)
     if args.dry_run:
         for s in steps:
@@ -98,6 +106,81 @@ def cmd_build(args, cfg, choose=None, **preflight_opts):
     if code == 0 and work is not None:
         _offer_cleanup(work, cfg, args.cleanup, choose, sink)
     return code
+
+
+def _repack_bytes(folder: Path) -> int:
+    return sum(p.stat().st_size for p in folder.iterdir() if p.is_file())
+
+
+def _link_or_copy(src: Path, dst: Path) -> None:
+    """A second name for the same file (no extra disk); a copy only when linking is impossible."""
+    try:
+        os.link(src, dst)
+    except OSError:
+        shutil.copy2(src, dst)
+
+
+def cmd_extract(args, cfg, **preflight_opts):
+    """Unpack a repack into GameMaster's work folder and say what is inside, so the user can pick what to build."""
+    sink = Sink(args.json)
+    src = Path(args.input).expanduser()
+    if detect(src) != InputKind.REPACK:
+        raise GameMasterError(f"{src} is not a repack (a folder with setup.exe and FreeArc .bin archives)", "not_a_repack")
+    name = args.name or src.name
+    work = cleanup.work_dir_for(cfg.work_root, name)
+    dest = work / "unpacked"
+    problems = preflight(InputKind.REPACK, Target.MAC, work, cfg, **preflight_opts)
+    free_bytes = preflight_opts.get("free_bytes")
+    need = int(_repack_bytes(src) * 1.6) + 5 * (1 << 30)        # a game unpacks to about 1.5 times its repack
+    if free_bytes and free_bytes(work) < need and not any(getattr(p, "code", "") == "low_disk" for p in problems):
+        problems.append(Problem(f"free space below {need // (1 << 30)} GB where the unpacked game will be written",
+                                "low_disk"))
+    if problems:
+        for p in problems:
+            sink.error(getattr(p, "code", "error"), str(p))
+        return 2
+    steps = PorterBackend(cfg).extract_plan(src, dest)
+    if args.dry_run:
+        for s in steps:
+            sink.text(f"{shlex.join(s.argv)} (in {s.cwd})")
+        sink.event("plan", steps=[{"argv": s.argv, "cwd": str(s.cwd)} for s in steps])
+        return 0
+    cleanup.prepare(work)
+    marker = dest / UNPACKED_MARKER
+    if marker.exists():
+        sink.text(f"already unpacked in {dest}")
+    else:
+        if dest.exists():
+            shutil.rmtree(dest)             # a half-finished earlier attempt, inside our own marked work folder
+        dest.mkdir(parents=True)
+        code = run_steps(steps, LOG_DIR / f"{name}.log", sink.line)
+        if code != 0:
+            return code
+        marker.write_text("unpacked by GameMaster\n")
+    kind = detect(dest)
+    if kind in (InputKind.UNKNOWN, InputKind.REPACK):
+        raise GameMasterError("the repack unpacked, but there is no Switch game file (.nsp .xci .nup) or Windows game "
+                              "in it that GameMaster can build", "unpacked_unknown")
+    files = console_files(dest)
+    build_input = dest
+    if files:
+        # NX2Apple wants a folder of only the game: link the game file(s) into one, leaving the emulator behind.
+        build_input = work / "input"
+        shutil.rmtree(build_input, ignore_errors=True)
+        build_input.mkdir()
+        for f in files:
+            _link_or_copy(f, build_input / f.name)
+    emulator = any(p.suffix.lower() == ".exe" and p.stem.lower() in EMULATORS
+                   for p in dest.iterdir() if p.is_file())
+    names = [f.name for f in files]
+    label = {"switch1": "a Nintendo Switch game", "switch2": "a Nintendo Switch 2 game",
+             "windows": "a Windows game"}[kind.value]
+    sink.text(f"unpacked: {label}" + (f" ({', '.join(names)})" if names else ""))
+    if emulator:
+        sink.text("it also contains an emulator (ignored): GameMaster builds the game itself, not the emulator")
+    sink.event("unpacked", folder=str(dest), kind=kind.value, input=str(build_input), files=names,
+               emulator=emulator, targets=_targets_for(kind))
+    return 0
 
 
 def _ask_cleanup(work: Path, total: int, cheap: int) -> str:
@@ -161,7 +244,7 @@ def cmd_clean(args, cfg, **_):
 def cmd_doctor(args, cfg, **preflight_opts):
     sink = Sink(args.json)
     problems = []
-    for kind, engine in ((InputKind.REPACK, "default"), (InputKind.SWITCH1, "default"),
+    for kind, engine in ((InputKind.WINDOWS, "default"), (InputKind.SWITCH1, "default"),
                          (InputKind.SWITCH2, "default")):
         problems += preflight(kind, Target.MAC, cfg.default_out / "doctor.app", cfg,
                               engine=engine, **preflight_opts)
@@ -304,6 +387,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="cheap = Xcode build output only; all = the whole folder (default)")
     c.add_argument("--dry-run", action="store_true", help="only say how much would be freed")
     json_flag(c)
+    x = sub.add_parser("extract", help="unpack a repack, then say what is inside (build that next)")
+    x.add_argument("input", help="the repack folder (setup.exe plus FreeArc .bin files)")
+    x.add_argument("--name", help="the game's name (default: the folder's name); names its work folder")
+    x.add_argument("--dry-run", action="store_true")
+    json_flag(x)
     doc = sub.add_parser("doctor")
     json_flag(doc)
     json_flag(sub.add_parser("devices", help="connected iPhones and iPads"))
@@ -323,7 +411,8 @@ def main(argv: list[str] | None = None, *, cfg: Config | None = None, **prefligh
     args = build_parser().parse_args(argv)
     cfg = cfg or load_config()
     handler = {"detect": cmd_detect, "build": cmd_build, "doctor": cmd_doctor, "setup": cmd_setup,
-               "clean": cmd_clean, "devices": cmd_devices, "teams": cmd_teams, "disk": cmd_disk}[args.cmd]
+               "clean": cmd_clean, "devices": cmd_devices, "teams": cmd_teams, "disk": cmd_disk,
+               "extract": cmd_extract}[args.cmd]
     sink = Sink(args.json)
     try:
         code = handler(args, cfg, **preflight_opts)

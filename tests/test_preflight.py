@@ -59,6 +59,17 @@ def test_missing_repo_reported(tmp_path):
     assert any("mac-game-porter" in p for p in problems)
 
 
+def test_a_windows_game_is_checked_like_a_repack(tmp_path):
+    cfg = make_cfg(tmp_path)
+    assert run(tmp_path, kind=InputKind.WINDOWS, cfg=cfg) == []
+    assert any("free space" in p for p in run(tmp_path, kind=InputKind.WINDOWS, free=2 * GB, cfg=cfg))
+
+
+def test_a_windows_game_needs_the_porter_repo(tmp_path):
+    cfg = make_cfg(tmp_path, create=("nx2apple", "mng"))
+    assert any("mac-game-porter" in p for p in run(tmp_path, kind=InputKind.WINDOWS, cfg=cfg))
+
+
 def test_missing_metal_reported_for_switch(tmp_path):
     problems = preflight(InputKind.SWITCH1, Target.MAC, tmp_path / "Applications/G.app",
                          make_cfg(tmp_path), free_bytes=lambda p: 100 * GB,

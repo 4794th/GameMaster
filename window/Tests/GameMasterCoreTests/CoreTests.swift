@@ -58,6 +58,20 @@ final class EventTests: XCTestCase {
                        .doctor([Problem(code: "low_disk", message: "m")]))
     }
 
+    func testUnpacked() {
+        let line = #"{"event": "unpacked", "folder": "/w/G/unpacked", "kind": "switch1", "input": "/w/G/input", "files": ["MP4B.nsp"], "emulator": true, "targets": {"default": ["ios", "mac"], "nx2apple": ["ios", "mac"]}}"#
+        XCTAssertEqual(GMEvent.parse(line), .unpacked(Unpacked(
+            folder: "/w/G/unpacked", kind: "switch1", input: "/w/G/input", files: ["MP4B.nsp"], emulator: true,
+            targets: ["default": ["ios", "mac"], "nx2apple": ["ios", "mac"]])))
+    }
+
+    func testUnpackedWithMissingFieldsStillParses() {
+        guard case .unpacked(let u) = GMEvent.parse(#"{"event": "unpacked", "kind": "windows"}"#) else { return XCTFail("not unpacked") }
+        XCTAssertEqual(u.kind, "windows")
+        XCTAssertEqual(u.files, [])
+        XCTAssertFalse(u.emulator)
+    }
+
     func testUnparseableAndUnknownBecomeUnknown() {
         XCTAssertEqual(GMEvent.parse("plain text"), .unknown("plain text"))
         XCTAssertEqual(GMEvent.parse(#"{"event": "from_the_future"}"#), .unknown(#"{"event": "from_the_future"}"#))
@@ -140,6 +154,7 @@ final class BuildOptionsTests: XCTestCase {
     func testShortCommands() {
         XCTAssertEqual(Commands.detect("/x"), ["detect", "/x", "--json"])
         XCTAssertEqual(Commands.fix("homebrew"), ["setup", "--fix", "homebrew", "--json"])
+        XCTAssertEqual(Commands.extract(input: "/r", name: "G"), ["extract", "/r", "--name", "G", "--json"])
         XCTAssertEqual(Commands.disk(out: "/o"), ["disk", "--json", "--out", "/o"])
         XCTAssertEqual(Commands.clean(name: "G", level: "cheap"), ["clean", "--name", "G", "--level", "cheap", "--json"])
     }
@@ -177,6 +192,13 @@ final class ErrorCatalogTests: XCTestCase {
         let f = ErrorCatalog.describe(code: "brand_new", message: "something specific happened")
         XCTAssertEqual(f.explanation, "something specific happened")
         XCTAssertEqual(f.action, .openLog)
+    }
+
+    func testTheUnpackFlowHasFriendlyTexts() {
+        for code in ["unpack_first", "not_a_repack", "unpacked_unknown", "windows_to_ios"] {
+            XCTAssertTrue(ErrorCatalog.knownCodes.contains(code), code)
+        }
+        XCTAssertFalse(ErrorCatalog.knownCodes.contains("repack_to_ios"))      // renamed to windows_to_ios
     }
 
     func testNoXcodeAccountPointsAtXcode() {

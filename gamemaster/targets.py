@@ -12,6 +12,8 @@ class Target(Enum):
 
 def allowed_targets(kind: InputKind, engine: str = "default") -> set[Target]:
     if kind == InputKind.REPACK:
+        return set()            # a container: unpack it first, then build what is inside
+    if kind == InputKind.WINDOWS:
         return {Target.MAC}
     if kind == InputKind.SWITCH1:
         return {Target.MAC, Target.IOS}
@@ -27,7 +29,10 @@ def check_target(kind: InputKind, target: Target, engine: str = "default") -> No
         raise GameMasterError("input not recognised: expected a FreeArc repack folder, "
                               ".nsp/.xci or .nup (and not a mix of them)", "input_unrecognised")
     if kind == InputKind.REPACK:
-        raise GameMasterError("a Windows repack can only be built for Mac: "
-                              "iPhone/iPad cannot run Wine or Game Porting Toolkit", "repack_to_ios")
+        raise GameMasterError("a repack has to be unpacked first: run `gamemaster extract <repack> --name <name>`, "
+                              "then build the folder it reports", "unpack_first")
+    if kind == InputKind.WINDOWS:
+        raise GameMasterError("a Windows game can only be built for Mac: "
+                              "iPhone/iPad cannot run Wine or Game Porting Toolkit", "windows_to_ios")
     raise GameMasterError(f"{kind.value} input cannot be built for {target.value} "
                           f"with the {engine} engine (try --engine nx2apple)", "target_unavailable")

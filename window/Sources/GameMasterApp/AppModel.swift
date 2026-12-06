@@ -146,7 +146,7 @@ final class AppModel: ObservableObject {
         do {
             try cli.start(Commands.fix(r.id),
                           onEvent: { [weak self] event in
-                              Task { @MainActor in
+                              BuildModel.onMain {
                                   switch event {
                                   case .line(let text): self?.fixLog.append(text)
                                   case .error(let code, let message): self?.fixError = ErrorCatalog.describe(code: code, message: message)
@@ -155,7 +155,7 @@ final class AppModel: ObservableObject {
                               }
                           },
                           onExit: { [weak self] _ in
-                              Task { @MainActor in
+                              BuildModel.onMain {
                                   self?.fixing = nil
                                   self?.checkSetup()
                               }

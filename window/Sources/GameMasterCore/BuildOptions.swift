@@ -61,6 +61,7 @@ public struct BuildOptions: Equatable {
 
 public enum Commands {
     public static func detect(_ input: String) -> [String] { ["detect", input, "--json"] }
+    public static func extract(input: String, name: String) -> [String] { ["extract", input, "--name", name, "--json"] }
     public static let setup = ["setup", "--json"]
     public static func fix(_ id: String) -> [String] { ["setup", "--fix", id, "--json"] }
     public static let doctor = ["doctor", "--json"]

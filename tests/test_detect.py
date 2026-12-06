@@ -51,6 +51,41 @@ def test_mixed_folder_is_unknown(tmp_path):
     assert detect(tmp_path) == InputKind.UNKNOWN
 
 
+def make_windows_game(folder, exe="game.exe", nested=False):
+    target = folder / "bin" if nested else folder
+    target.mkdir(parents=True, exist_ok=True)
+    (target / exe).write_bytes(b"MZ")
+    return folder
+
+
+def test_folder_with_a_game_exe_is_a_windows_game(tmp_path):
+    assert detect(make_windows_game(tmp_path / "g")) == InputKind.WINDOWS
+
+
+def test_an_exe_one_level_down_counts(tmp_path):
+    assert detect(make_windows_game(tmp_path / "g", nested=True)) == InputKind.WINDOWS
+
+
+def test_a_lone_installer_is_not_a_windows_game(tmp_path):
+    (tmp_path / "setup.exe").write_bytes(b"MZ")
+    assert detect(tmp_path) == InputKind.UNKNOWN
+
+
+def test_a_switch_file_beside_an_emulator_is_a_switch_game(tmp_path):
+    # An unpacked repack that ships its own emulator: the console file decides, not the .exe files.
+    (tmp_path / "MP4B.nsp").write_bytes(b"")
+    (tmp_path / "citron.exe").write_bytes(b"MZ")
+    (tmp_path / "Qt6Core.dll").write_bytes(b"")
+    assert detect(tmp_path) == InputKind.SWITCH1
+
+
+def test_two_kinds_of_console_file_are_unknown_even_with_exes(tmp_path):
+    (tmp_path / "a.nsp").write_bytes(b"")
+    (tmp_path / "b.nup").write_bytes(b"")
+    (tmp_path / "citron.exe").write_bytes(b"MZ")
+    assert detect(tmp_path) == InputKind.UNKNOWN
+
+
 def test_missing_and_empty_are_unknown(tmp_path):
     assert detect(tmp_path / "nope") == InputKind.UNKNOWN
     assert detect(tmp_path) == InputKind.UNKNOWN

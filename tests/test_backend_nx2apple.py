@@ -137,22 +137,55 @@ def test_ios_default_passes_no_romfs_flag(tmp_path):
     assert "--romfs" not in steps[0].argv
 
 
-def test_mac_argv_uses_nxb(tmp_path):
-    c = cfg(tmp_path, nxb="/opt/nxb/nxb", nxkit_host="/opt/nxb/nxkit-host")
+def test_mac_builds_an_app_through_the_nx2apple_script(tmp_path):
+    c = cfg(tmp_path)
     steps = Nx2AppleBackend(c).plan(Path("/g/Hades 2"), Target.MAC, Path("/Users/me/Applications"),
-                                    "Hades 2", Path("/k/prod.keys"))
-    s = steps[0]
-    assert s.argv[:3] == ["/opt/nxb/nxb", "build", "/g/Hades 2"]
-    assert s.argv[s.argv.index("-k") + 1] == "/k/prod.keys"
-    assert s.argv[s.argv.index("--platform") + 1] == "mac"
-    assert s.argv[s.argv.index("-o") + 1] == "/Users/me/Applications/Hades 2.app"
-    assert "--progress" in s.argv and s.argv[s.argv.index("--progress") + 1] == "json"
-    assert s.env == {"NXB_NXKIT_HOST": "/opt/nxb/nxkit-host"}
+                                    "Hades 2", Path("/k/prod.keys"), work_dir=Path("/w/Hades-2"))
+    assert len(steps) == 1
+    argv = steps[0].argv
+    assert argv[:3] == ["python3", "engine/scripts/build_ipa_from_nsp.py", "/g/Hades 2"]
+    assert argv[argv.index("-k") + 1] == "/k/prod.keys"
+    assert argv[argv.index("--app-name") + 1] == "Hades 2"
+    assert argv[argv.index("--platform") + 1] == "mac-app"
+    assert argv[argv.index("-o") + 1] == "/Users/me/Applications/Hades 2.app"
+    assert argv[argv.index("--work-dir") + 1] == "/w/Hades-2"
+    assert steps[0].cwd == c.nx2apple_repo
+
+
+def test_mac_without_a_work_dir_leaves_nx2apples_default(tmp_path):
+    argv = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.MAC, Path("/o"), "G", None)[0].argv
+    assert "--work-dir" not in argv and "-k" not in argv
+
+
+def test_mac_uses_the_repo_venv_like_the_iphone_route(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", "/usr/bin")
+    c = cfg(tmp_path)
+    (c.nx2apple_repo / ".venv/bin").mkdir(parents=True)
+    (c.nx2apple_repo / ".venv/bin/python").write_text("")
+    step = Nx2AppleBackend(c).plan(Path("/g/x.nup"), Target.MAC, Path("/o"), "G", None)[0]
+    assert step.argv[0] == str(c.nx2apple_repo / ".venv/bin/python")
+    assert step.env["PATH"].startswith(str(c.nx2apple_repo / ".venv/bin"))
 
 
 def test_switch1_without_keys_names_the_flag(tmp_path):
     with pytest.raises(GameMasterError, match="--keys"):
         Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/game.nsp"), Target.MAC, Path("/o"), "G", None)
+
+
+def test_a_folder_holding_a_nup_needs_no_keys_either(tmp_path):
+    folder = tmp_path / "input"
+    folder.mkdir()
+    (folder / "game.nup").write_bytes(b"")
+    steps = Nx2AppleBackend(cfg(tmp_path)).plan(folder, Target.IOS, Path("/o"), "G", None)
+    assert "-k" not in steps[0].argv
+
+
+def test_a_folder_holding_a_nsp_needs_keys(tmp_path):
+    folder = tmp_path / "input"
+    folder.mkdir()
+    (folder / "game.nsp").write_bytes(b"")
+    with pytest.raises(GameMasterError, match="--keys"):
+        Nx2AppleBackend(cfg(tmp_path)).plan(folder, Target.IOS, Path("/o"), "G", None)
 
 
 def test_nup_needs_no_keys(tmp_path):
