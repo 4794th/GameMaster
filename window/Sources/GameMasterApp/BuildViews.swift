@@ -143,6 +143,7 @@ func kindName(_ kind: String) -> String {
     switch kind {
     case "switch1": return "Switch game"
     case "switch2": return "Switch 2 game"
+    case "dump": return "Switch game (extracted)"
     case "windows": return "Windows game"
     default: return kind
     }
@@ -189,6 +190,7 @@ struct UnpackStep: View {
                 switch u.kind {
                 case "switch1": Text("A Nintendo Switch game: \(u.files.joined(separator: ", ")). It can become a Mac app or an iPhone app.")
                 case "switch2": Text("A Nintendo Switch 2 game: \(u.files.joined(separator: ", ")). It can become a Mac app or an iPhone app.")
+                case "dump": Text("A Nintendo Switch game already extracted into folders. It can become a Mac app or an iPhone app, and needs no keys file.")
                 default: Text("A Windows game. It will be wrapped with Wine so it runs on your Mac (this is not a native port, so results vary).")
                 }
                 if u.emulator {

@@ -86,6 +86,46 @@ def test_two_kinds_of_console_file_are_unknown_even_with_exes(tmp_path):
     assert detect(tmp_path) == InputKind.UNKNOWN
 
 
+def make_dump(folder, layout="base"):
+    """A Switch game already extracted into folders, as NX2Apple's pack_dump.py documents them."""
+    paths = {"base": "base/exefs/main.npdm", "flat": "exefs/main.npdm", "update": "updates/458752/exefs/main.npdm"}
+    npdm = folder / paths[layout]
+    npdm.parent.mkdir(parents=True, exist_ok=True)
+    npdm.write_bytes(b"META")
+    return folder
+
+
+def test_a_folder_with_base_exefs_is_an_extracted_dump(tmp_path):
+    assert detect(make_dump(tmp_path / "g", "base")) == InputKind.DUMP
+
+
+def test_exefs_directly_in_the_folder_counts_as_the_base(tmp_path):
+    assert detect(make_dump(tmp_path / "g", "flat")) == InputKind.DUMP
+
+
+def test_a_dump_that_holds_only_an_update_is_still_a_dump(tmp_path):
+    assert detect(make_dump(tmp_path / "g", "update")) == InputKind.DUMP
+
+
+def test_folders_without_code_are_not_dumps(tmp_path):
+    (tmp_path / "base/romfs").mkdir(parents=True)
+    (tmp_path / "base/exefs").mkdir()                      # no main.npdm inside
+    (tmp_path / "base/romfs/a.bin").write_bytes(b"x")
+    assert detect(tmp_path) == InputKind.UNKNOWN
+
+
+def test_a_dump_beside_a_console_file_is_ambiguous(tmp_path):
+    make_dump(tmp_path, "base")
+    (tmp_path / "game.nsp").write_bytes(b"")
+    assert detect(tmp_path) == InputKind.UNKNOWN
+
+
+def test_a_dump_beside_exe_files_is_still_a_dump(tmp_path):
+    make_dump(tmp_path, "base")
+    (tmp_path / "tool.exe").write_bytes(b"MZ")
+    assert detect(tmp_path) == InputKind.DUMP
+
+
 def test_missing_and_empty_are_unknown(tmp_path):
     assert detect(tmp_path / "nope") == InputKind.UNKNOWN
     assert detect(tmp_path) == InputKind.UNKNOWN

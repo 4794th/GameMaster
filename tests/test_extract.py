@@ -149,6 +149,16 @@ def test_a_windows_repack_is_built_from_the_unpacked_folder(tmp_path, capsys, mo
     assert done["files"] == [] and done["emulator"] is False
 
 
+def test_a_repack_that_holds_an_extracted_dump_is_built_from_the_unpacked_folder(tmp_path, capsys, monkeypatch):
+    cfg = make_cfg(tmp_path)
+    monkeypatch.setattr("gamemaster.cli.run_steps", fake_unpack({"base/exefs/main.npdm": b"META", "base/romfs/a.bin": b"x"}))
+    main(["extract", str(make_repack(tmp_path)), "--name", "G", "--json"], cfg=cfg, **OK)
+    done = next(e for e in events_of(capsys) if e["event"] == "unpacked")
+    assert done["kind"] == "dump" and done["files"] == [] and done["keys"] is None
+    assert done["input"] == done["folder"] == str(unpacked_dir(cfg))
+    assert done["targets"] == {"default": ["ios", "mac"], "nx2apple": ["ios", "mac"]}
+
+
 def test_a_switch_2_repack_is_reported_as_switch2(tmp_path, capsys, monkeypatch):
     cfg = make_cfg(tmp_path)
     monkeypatch.setattr("gamemaster.cli.run_steps", fake_unpack({"0400486024dec000_v1.nup": b"nup"}))

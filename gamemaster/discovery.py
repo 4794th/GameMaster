@@ -123,7 +123,7 @@ def earlier_unpacks(games: Path | None = None) -> list[dict]:
     found = []
     for folder in sorted(p for p in games.iterdir() if p.is_dir() and not p.name.startswith(".")):
         kind = detect(folder)
-        if kind in (InputKind.SWITCH1, InputKind.SWITCH2, InputKind.WINDOWS):
+        if kind in (InputKind.SWITCH1, InputKind.SWITCH2, InputKind.DUMP, InputKind.WINDOWS):
             found.append({"name": folder.name, "path": str(folder), "kind": kind.value,
                           "bytes": cleanup.folder_size(folder)})
     return found

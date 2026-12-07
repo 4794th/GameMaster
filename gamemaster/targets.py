@@ -15,7 +15,7 @@ def allowed_targets(kind: InputKind, engine: str = "default") -> set[Target]:
         return set()            # a container: unpack it first, then build what is inside
     if kind == InputKind.WINDOWS:
         return {Target.MAC}
-    if kind == InputKind.SWITCH1:
+    if kind in (InputKind.SWITCH1, InputKind.DUMP):
         return {Target.MAC, Target.IOS}
     if kind == InputKind.SWITCH2:
         return {Target.MAC, Target.IOS} if engine == "nx2apple" else {Target.MAC}
@@ -26,8 +26,9 @@ def check_target(kind: InputKind, target: Target, engine: str = "default") -> No
     if target in allowed_targets(kind, engine):
         return
     if kind == InputKind.UNKNOWN:
-        raise GameMasterError("input not recognised: expected a FreeArc repack folder, "
-                              ".nsp/.xci or .nup (and not a mix of them)", "input_unrecognised")
+        raise GameMasterError("input not recognised: expected a FreeArc repack folder, a Windows game folder, "
+                              ".nsp/.xci or .nup, or a Switch game extracted into folders (exefs/romfs), and "
+                              "not a mix of them", "input_unrecognised")
     if kind == InputKind.REPACK:
         raise GameMasterError("a repack has to be unpacked first: run `gamemaster extract <repack> --name <name>`, "
                               "then build the folder it reports", "unpack_first")

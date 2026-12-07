@@ -18,6 +18,7 @@ class InputKind(Enum):
     SWITCH1 = "switch1"
     SWITCH2 = "switch2"
     WINDOWS = "windows"       # an unpacked or installed Windows game folder: wrap it with Wine for the Mac
+    DUMP = "dump"             # a Switch game already extracted into folders (exefs/romfs): no prod.keys needed
     UNKNOWN = "unknown"
 
 
@@ -52,6 +53,18 @@ def _is_repack_folder(folder: Path) -> bool:
     try:
         return (folder / "setup.exe").exists() and any(
             p.is_file() and p.suffix.lower() in ARCHIVE_SUFFIXES and _is_freearc(p) for p in folder.iterdir())
+    except OSError:
+        return False
+
+
+def _is_dump_folder(folder: Path) -> bool:
+    """A Switch game already extracted into folders, in the layout NX2Apple's pack_dump.py documents: the game's code
+    (exefs/main.npdm) directly in the folder, under base/, or under updates/<version>/."""
+    try:
+        if (folder / "exefs/main.npdm").is_file() or (folder / "base/exefs/main.npdm").is_file():
+            return True
+        updates = folder / "updates"
+        return updates.is_dir() and any((v / "exefs/main.npdm").is_file() for v in updates.iterdir() if v.is_dir())
     except OSError:
         return False
 
@@ -92,6 +105,8 @@ def detect(path: Path) -> InputKind:
         kinds = _kinds_in(_files(path))
         if _is_repack_folder(path):
             kinds.add(InputKind.REPACK)
+        if _is_dump_folder(path):
+            kinds.add(InputKind.DUMP)
         if not kinds and _has_game_exe(path):
             kinds.add(InputKind.WINDOWS)       # only when there is no console file: an emulator beside one is ignored
     else:

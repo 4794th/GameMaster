@@ -34,7 +34,7 @@ UNPACK_GROWTH = 1.8             # an unpacked game is about 1.4 to 1.8 times its
 def _backend(kind: InputKind, engine: str, cfg: Config):
     if kind == InputKind.WINDOWS:
         return PorterBackend(cfg)
-    if kind == InputKind.SWITCH1 or engine == "nx2apple":
+    if kind in (InputKind.SWITCH1, InputKind.DUMP) or engine == "nx2apple":
         return Nx2AppleBackend(cfg)
     return MngBackend(cfg)
 
@@ -197,7 +197,7 @@ def cmd_extract(args, cfg, **preflight_opts):
     if reuse is not None:
         if not reuse.is_dir():
             raise GameMasterError(f"{reuse} is not a folder", "reuse_missing")
-        if detect(reuse) not in (InputKind.SWITCH1, InputKind.SWITCH2, InputKind.WINDOWS):
+        if detect(reuse) not in (InputKind.SWITCH1, InputKind.SWITCH2, InputKind.DUMP, InputKind.WINDOWS):
             raise GameMasterError(f"{reuse} holds no Switch game file or Windows game GameMaster can build", "reuse_unknown")
     problems = preflight(InputKind.REPACK, Target.MAC, work, cfg, **preflight_opts)
     free_bytes = preflight_opts.get("free_bytes")
@@ -272,6 +272,7 @@ def cmd_extract(args, cfg, **preflight_opts):
     names = [f.name for f in files]
     keys_file = keyfinder.find_keys(dest) if kind in (InputKind.SWITCH1,) else None
     label = {"switch1": "a Nintendo Switch game", "switch2": "a Nintendo Switch 2 game",
+             "dump": "a Nintendo Switch game, already extracted into folders",
              "windows": "a Windows game"}[kind.value]
     sink.text(f"unpacked: {label}" + (f" ({', '.join(names)})" if names else ""))
     if emulator:

@@ -163,6 +163,16 @@ def test_earlier_unpacks_lists_buildable_folders_from_the_porters_games_folder(t
     assert names["metroid-prime-4---beyond"]["bytes"] >= 1000
 
 
+def test_earlier_unpacks_also_lists_an_extracted_dump(tmp_path, capsys, monkeypatch):
+    games = tmp_path / "porter-home/games/some-dump"
+    (games / "base/exefs").mkdir(parents=True)
+    (games / "base/exefs/main.npdm").write_bytes(b"META")
+    monkeypatch.setenv("PORTER_HOME", str(tmp_path / "porter-home"))
+    main(["earlier-unpacks", "--json"], cfg=make_cfg(tmp_path))
+    folders = events_of(capsys)[0]["folders"]
+    assert [(f["name"], f["kind"]) for f in folders] == [("some-dump", "dump")]
+
+
 def test_earlier_unpacks_with_no_porter_folder_is_an_empty_list(tmp_path, capsys, monkeypatch):
     monkeypatch.setenv("PORTER_HOME", str(tmp_path / "nothing-here"))
     assert main(["earlier-unpacks", "--json"], cfg=make_cfg(tmp_path)) == 0

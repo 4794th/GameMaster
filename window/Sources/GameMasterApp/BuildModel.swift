@@ -110,6 +110,7 @@ final class BuildModel: ObservableObject {
         case "windows": return "A Windows game"
         case "switch1": return "A Nintendo Switch game dump"
         case "switch2": return "A Nintendo Switch 2 game file"
+        case "dump": return "A Nintendo Switch game already extracted into folders (no keys file needed)"
         case "unknown": return "GameMaster can't tell what this is"
         default: return ""
         }

@@ -28,6 +28,11 @@ def test_switch1_allows_both():
     assert allowed_targets(InputKind.SWITCH1) == {Target.MAC, Target.IOS}
 
 
+def test_an_extracted_dump_allows_both_like_switch1():
+    assert allowed_targets(InputKind.DUMP) == {Target.MAC, Target.IOS}
+    assert allowed_targets(InputKind.DUMP, "nx2apple") == {Target.MAC, Target.IOS}
+
+
 def test_switch2_default_and_mng_mac_only():
     assert allowed_targets(InputKind.SWITCH2) == {Target.MAC}
     assert allowed_targets(InputKind.SWITCH2, "mng") == {Target.MAC}

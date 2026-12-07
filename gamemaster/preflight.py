@@ -21,7 +21,8 @@ class Problem(str):
         return obj
 
 
-MIN_FREE = {InputKind.REPACK: 8 * GB, InputKind.WINDOWS: 8 * GB, InputKind.SWITCH1: 40 * GB, InputKind.SWITCH2: 40 * GB}
+MIN_FREE = {InputKind.REPACK: 8 * GB, InputKind.WINDOWS: 8 * GB, InputKind.SWITCH1: 40 * GB, InputKind.SWITCH2: 40 * GB,
+            InputKind.DUMP: 40 * GB}
 ICLOUD_DIRS = ("Desktop", "Documents", "Library/Mobile Documents")
 
 
@@ -63,7 +64,7 @@ def preflight(kind: InputKind, target: Target, out: Path, cfg: Config, *,
     repo, label = None, ""
     if kind in (InputKind.REPACK, InputKind.WINDOWS):
         repo, label = cfg.porter_repo, "mac-game-porter"
-    elif kind == InputKind.SWITCH1 or (kind == InputKind.SWITCH2 and engine == "nx2apple"):
+    elif kind in (InputKind.SWITCH1, InputKind.DUMP) or (kind == InputKind.SWITCH2 and engine == "nx2apple"):
         repo, label = cfg.nx2apple_repo, "NX2Apple"
     elif kind == InputKind.SWITCH2:
         repo, label = cfg.mng_repo, "MacNativeGames"
@@ -80,7 +81,7 @@ def preflight(kind: InputKind, target: Target, out: Path, cfg: Config, *,
     if need and free_bytes(out) < need:
         problems.append(Problem(f"free space below {need // GB} GB where {out} will be written", "low_disk"))
 
-    if kind in (InputKind.SWITCH1, InputKind.SWITCH2) and not metal_check():
+    if kind in (InputKind.SWITCH1, InputKind.SWITCH2, InputKind.DUMP) and not metal_check():
         problems.append(Problem("Metal compiler missing: run `xcodebuild -downloadComponent MetalToolchain`",
                                 "no_metal"))
 

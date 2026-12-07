@@ -70,6 +70,20 @@ def test_a_windows_game_needs_the_porter_repo(tmp_path):
     assert any("mac-game-porter" in p for p in run(tmp_path, kind=InputKind.WINDOWS, cfg=cfg))
 
 
+def test_a_dump_is_checked_like_a_switch_game(tmp_path):
+    cfg = make_cfg(tmp_path)
+    assert run(tmp_path, kind=InputKind.DUMP, cfg=cfg) == []
+    assert any("free space" in p for p in run(tmp_path, kind=InputKind.DUMP, free=10 * GB, cfg=cfg))
+    problems = preflight(InputKind.DUMP, Target.MAC, tmp_path / "Applications/G.app", cfg,
+                         free_bytes=lambda p: 100 * GB, home=tmp_path / "home", metal_check=lambda: False)
+    assert any("Metal" in p for p in problems)
+
+
+def test_a_dump_needs_the_nx2apple_repo(tmp_path):
+    cfg = make_cfg(tmp_path, create=("porter", "mng"))
+    assert any("NX2Apple" in p for p in run(tmp_path, kind=InputKind.DUMP, cfg=cfg))
+
+
 def test_missing_metal_reported_for_switch(tmp_path):
     problems = preflight(InputKind.SWITCH1, Target.MAC, tmp_path / "Applications/G.app",
                          make_cfg(tmp_path), free_bytes=lambda p: 100 * GB,

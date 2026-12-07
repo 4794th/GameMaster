@@ -188,6 +188,15 @@ def test_a_folder_holding_a_nsp_needs_keys(tmp_path):
         Nx2AppleBackend(cfg(tmp_path)).plan(folder, Target.IOS, Path("/o"), "G", None)
 
 
+def test_an_extracted_dump_folder_needs_no_keys(tmp_path):
+    folder = tmp_path / "dump"
+    (folder / "base/exefs").mkdir(parents=True)
+    (folder / "base/exefs/main.npdm").write_bytes(b"META")
+    for target in (Target.IOS, Target.MAC):
+        steps = Nx2AppleBackend(cfg(tmp_path)).plan(folder, target, Path("/o"), "G", None)
+        assert "-k" not in steps[0].argv and steps[0].argv[2] == str(folder)
+
+
 def test_nup_needs_no_keys(tmp_path):
     steps = Nx2AppleBackend(cfg(tmp_path)).plan(Path("/g/x.nup"), Target.MAC, Path("/o"), "G", None)
     assert "-k" not in steps[0].argv

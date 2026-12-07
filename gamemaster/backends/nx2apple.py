@@ -31,8 +31,9 @@ class Nx2AppleBackend:
              install: InstallRequest | None = None, icon: Path | None = None,
              fallback_icon: Path | None = None, work_dir: Path | None = None) -> list[Step]:
         src = Path(src)
-        # Switch 2 dumps (a .nup, or a folder holding one) need no prod.keys
-        needs_keys = not (src.suffix.lower() == ".nup" or (src.is_dir() and detect(src) == InputKind.SWITCH2))
+        # No prod.keys for: a Switch 2 .nup (or a folder holding one) and a game already extracted into folders (a dump)
+        needs_keys = not (src.suffix.lower() == ".nup"
+                          or (src.is_dir() and detect(src) in (InputKind.SWITCH2, InputKind.DUMP)))
         if needs_keys and keys is None:
             raise GameMasterError("Switch 1 input needs your prod.keys: pass --keys <file>", "missing_keys")
         key_args = ["-k", str(keys)] if needs_keys else []

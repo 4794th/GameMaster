@@ -31,6 +31,24 @@ def make_windows_game(tmp_path):
     return folder
 
 
+def make_dump(tmp_path):
+    folder = tmp_path / "my dump"
+    (folder / "base/exefs").mkdir(parents=True)
+    (folder / "base/exefs/main.npdm").write_bytes(b"META")
+    return folder
+
+
+def test_build_an_extracted_dump_needs_no_keys_for_iphone_or_mac(tmp_path, capsys):
+    dump = make_dump(tmp_path)
+    for target, marker in (("ios", "--prepare-xcode"), ("mac", "--platform mac-app")):
+        extra = ["--install", "--team", "T"] if target == "ios" else []
+        code = main(["build", str(dump), "--target", target, "--name", "G", "--dry-run", *extra],
+                    cfg=make_cfg(tmp_path), **OK)
+        out = capsys.readouterr().out
+        assert code == 0 and marker in out and " -k " not in out
+        assert "work-dir" in out                      # kept in GameMaster's work folder like the other Switch builds
+
+
 def test_detect_prints_kind(tmp_path, capsys):
     assert main(["detect", str(make_repack(tmp_path))], cfg=make_cfg(tmp_path)) == 0
     assert capsys.readouterr().out.strip() == "repack"

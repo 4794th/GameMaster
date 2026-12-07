@@ -16,6 +16,7 @@ any of them: it detects, routes, checks your machine, and keeps a log.
 | A **repack**: a folder with `setup.exe` and FreeArc archives (`.bin` / `.arc` / `.0`) | Unpacked first (`gamemaster extract`), then whatever is inside | [mac-game-porter](https://github.com/KarmSakha/mac-game-porter) unpacks it |
 | A Windows game folder (a repack, unpacked, that holds a Windows game) | Mac, run with Wine | [mac-game-porter](https://github.com/KarmSakha/mac-game-porter) (Wine + Apple Game Porting Toolkit) |
 | Nintendo Switch dump (`.nsp`, `.xci`) + your `prod.keys` | Mac, iPhone/iPad | [NX2Apple](https://github.com/LNPANDY/NX2Apple) |
+| A Switch game **already extracted into folders** (`base/exefs`, `base/romfs`, optional `updates/<version>/`, `dlc/`): no keys needed | Mac, iPhone/iPad | [NX2Apple](https://github.com/LNPANDY/NX2Apple) |
 | Nintendo Switch 2 dump (`.nup`) | Mac (default) | [MacNativeGames](https://github.com/ly05010419/MacNativeGames) |
 | Nintendo Switch 2 dump (`.nup`) with `--engine nx2apple` | Mac, iPhone/iPad | [NX2Apple](https://github.com/LNPANDY/NX2Apple) |
 
@@ -125,7 +126,7 @@ work_root     = "~/Library/Caches/GameMaster/work"
 ## Use
 
 ```sh
-gamemaster detect <input>                       # what is this? repack | windows | switch1 | switch2 | unknown
+gamemaster detect <input>                       # what is this? repack | windows | switch1 | switch2 | dump | unknown
 gamemaster extract <repack> [--name "Game"] [--reuse <folder>]   # unpack a repack, then say what is inside (build that next);
                                                 # --reuse links an earlier unpack instead (no copy, no extra disk)
 gamemaster earlier-unpacks                      # games already unpacked on this Mac that --reuse can use
@@ -155,6 +156,9 @@ gamemaster build ~/Downloads/game.nup --target ios --engine nx2apple --name "My 
 # a Switch 1 dump needs your keys (if a repack you unpacked contains a prod.keys, `extract` finds it and
 # `build` uses it for that game; GameMaster never reads or shows what is inside a keys file)
 gamemaster build ~/Downloads/game.nsp --target mac --keys ~/keys/prod.keys
+
+# a Switch game already extracted into folders (base/exefs, base/romfs, ...) needs no keys at all
+gamemaster build ~/Downloads/game-dump --target mac
 ```
 
 Builds take hours (extraction, shader translation). They are resumable: rerun the same command. Everything
@@ -287,7 +291,7 @@ Each backend is pinned to the commit it was tested against in
 | `Xcode has no Apple ID to sign with` | Xcode > Settings > Accounts > add your Apple ID, then rerun (`--install`) |
 | `found 0 connected iPhones; pass --device` | Plug in and unlock the phone, `brew install libimobiledevice`, or pass `--device <UDID>` |
 | App closes at start-up, `log.txt` says `increased-memory-limit` | The app was re-signed by a tool that dropped the entitlement: use `--install` |
-| `input not recognised` | The folder must hold exactly one kind of input: a repack (`setup.exe` plus FreeArc archives), a Switch file (`.nsp`/`.xci`, or `.nup`), or a Windows game with an `.exe` |
+| `input not recognised` | The folder must hold exactly one kind of input: a repack (`setup.exe` plus FreeArc archives), a Switch file (`.nsp`/`.xci`, or `.nup`), a Switch game extracted into folders, or a Windows game with an `.exe` |
 | `a repack has to be unpacked first` | Run `gamemaster extract <repack> --name "Game"`, then build the folder it reports |
 | `... a leftover staging folder` | Delete the named `.app.ready` folder yourself and rerun |
 
