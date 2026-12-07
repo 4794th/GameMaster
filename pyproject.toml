@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gamemaster"
-version = "0.1.0"
+version = "0.2.0"
 description = "One front door for turning your own game installers and console dumps into Mac and iPhone/iPad apps"
 readme = "README.md"
 license = "MIT"

@@ -15,6 +15,7 @@ fi
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
 
 mkdir -p RELEASE
+rm -f RELEASE/GameMaster-*.zip RELEASE/SHA256SUMS.txt     # RELEASE/ holds the current version only (older ones live on their GitHub releases)
 cp "build/GameMaster-$VERSION.zip" RELEASE/
 
 SRC="RELEASE/GameMaster-ui-source-$VERSION.zip"
